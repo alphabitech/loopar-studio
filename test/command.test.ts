@@ -70,6 +70,9 @@ describe.skipIf(!target())("install.sh and upgrade", () => {
   const there = path.join(TMP, "home/bin/loopar");
   const says = () => Bun.spawnSync([there]).stdout.toString().trim();
 
+  test("runs in the sh of a Mac: what isn't ASCII right after a variable is part of its name there", () => {
+    expect(fs.readFileSync(path.join(HERE, "install.sh"), "utf8").match(/\$\w+[^\x00-\x7f]/g)).toBeNull();
+  });
   test("installs it, and adds it to the PATH once", async () => {
     publish("1.2.0");
     for (let i = 0; i < 2; i++) expect((await sh()).code).toBe(0);

@@ -35,7 +35,7 @@ main() {
   name="loopar-$os-$arch.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  say "Bringing Loopar Studio for $os $arch…"
+  say "Bringing Loopar Studio for $os $arch..."
   curl -fsSL "$FROM/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "$FROM can't be reached, or has no version published yet."
   if [ -t 2 ]; then curl -fL --progress-bar "$FROM/$name" -o "$tmp/$name" || fail "it couldn't be downloaded."
   else curl -fsSL "$FROM/$name" -o "$tmp/$name" || fail "it couldn't be downloaded."; fi
@@ -54,8 +54,9 @@ main() {
 
   if ! has bun && [ ! -x "$HOME/.bun/bin/bun" ]; then
     say "Loopar runs on Bun, and it isn't here. Installing it (https://bun.sh)…"
-    if has bash && has unzip; then curl -fsSL https://bun.sh/install | bash || say "! Bun couldn't be installed: do it by hand (https://bun.sh)."
-    else say "! Its installer needs bash and unzip. Install them, and then Bun: curl -fsSL https://bun.sh/install | bash"; fi
+    if has bash && has unzip; then curl -fsSL https://bun.sh/install | bash || true
+    else say "! Its installer needs bash and unzip."; fi
+    [ -x "$HOME/.bun/bin/bun" ] || has bun || say "! Bun couldn't be installed. Do it by hand:  curl -fsSL https://bun.sh/install | bash"
   fi
   has git || say "! git isn't installed, and it is what brings a Loopar: install it before \"loopar install\"."
 
