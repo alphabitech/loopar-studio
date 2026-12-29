@@ -1,6 +1,6 @@
 {
   "name": "loopar-studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Works on the apps of every Loopar of this machine with an AI model of yours, and looks after the Loopars themselves.",
   "license": "MIT",

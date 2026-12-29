@@ -17,18 +17,48 @@ export const COMPILED = import.meta.path.startsWith("/$bunfs/") || /[\\/]~BUN[\\
 /** How to start this same program. */
 export const self = (args: string[]): [string, string[]] => (COMPILED ? [process.execPath, args] : [process.execPath, [path.join(import.meta.dirname, "../index.ts"), ...args]]);
 
-/** The Bun that runs the Loopars. */
-export function runtime(): string {
-  if (!COMPILED) return process.execPath;
-  const found = Bun.which("bun") || [path.join(os.homedir(), ".bun/bin/bun"), "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].find((f) => fs.existsSync(f));
-  if (!found) throw new Error("Bun isn't installed, and Loopar runs on it. Install it with:  curl -fsSL https://bun.sh/install | bash");
+/** What a Loopar of today asks for (`engines.bun`). */
+export const BUN = "1.5.0";
+export interface BunHere { file: string; version: string; old: boolean }
+
+/** The first of them that is new enough; if none is, the first there is. */
+export function bestBun(files: (string | null | undefined)[]): BunHere | null {
+  let first: BunHere | null = null;
+  for (const file of files) {
+    if (!file || !fs.existsSync(file)) continue;
+    const version = Bun.spawnSync([file, "--version"], { stderr: "ignore" }).stdout.toString().trim();
+    if (!/^\d+\.\d+/.test(version)) continue;
+    const it = { file, version, old: Bun.semver.order(version, BUN) < 0 };
+    if (!it.old) return it;
+    first ??= it;
+  }
+  return first;
+}
+
+let good: BunHere | null = null;
+export function bunHere(): BunHere | null {
+  if (good && fs.existsSync(good.file)) return good;
+  const found = bestBun([COMPILED ? null : process.execPath, Bun.which("bun"), path.join(process.env.BUN_INSTALL || path.join(os.homedir(), ".bun"), "bin/bun"), "/opt/homebrew/bin/bun", "/usr/local/bin/bun"]);
+  good = found?.old ? null : found;
   return found;
 }
 
-/** What another program gets of this one's environment: not what is only ours. */
+/** The Bun that runs the Loopars. */
+export function runtime(): string {
+  const found = bunHere();
+  if (!found) throw new Error("Bun isn't installed, and Loopar runs on it. Install it with:  curl -fsSL https://bun.sh/install | bash");
+  return found.file;
+}
+
+/** What another program gets of this one's environment: not what is only ours, and that same Bun as its `bun`. */
 export function cleanEnv(more: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: Record<string, string | undefined> = { ...process.env, ...more };
   for (const k of ["NODE_ENV", "PORT", "BUN_BE_BUN"]) if (!(k in more)) delete env[k];
+  const bun = bunHere();
+  if (bun) {
+    const dir = path.dirname(bun.file);
+    env.PATH = [dir, ...(env.PATH ?? "").split(path.delimiter).filter((p) => p && p !== dir)].join(path.delimiter);
+  }
   return env as NodeJS.ProcessEnv;
 }
 

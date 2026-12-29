@@ -6,9 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { isLoopar, noteInstance } from "../loopar/instances.ts";
 import { git, repoInfo } from "./git.ts";
-import { about, answers, call, knowsUs, lastWords, power, run, runtime, serverRun, serverStatus } from "./loopar.ts";
+import { about, answers, BUN, bunHere, call, knowsUs, lastWords, power, run, runtime, serverRun, serverStatus } from "./loopar.ts";
 import type { Work } from "./tasks.ts";
 
+/** Bun's own installer. */
+const BUN_FROM = process.env.BUN_INSTALLER || "https://bun.sh/install";
 export const SOURCE = process.env.LOOPAR_SOURCE || "https://github.com/alphabitech/loopar-framework.git";
 
 /** Runs it, showing its last line beside the step; throws with its end when it fails. */
@@ -30,13 +32,34 @@ async function doing(w: Work, command: string, args: string[], { cwd, env, signa
 // ─── a new one ───────────────────────────────────────────────────────────────
 
 async function install(w: Work) {
-  const { dir, port, edge } = w.s.given as { dir: string; port: number; edge: boolean };
+  const { dir, port } = w.s.given as { dir: string; port: number };
   w.step("Seeing that Bun and git are here");
-  const bun = runtime();
   await run("git", ["--version"], { cwd: "/", timeoutMs: 10_000 }).catch(() => { throw new Error("git isn't installed, and it is what brings Loopar."); });
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} has something inside. Choose a new folder.`);
+  let bun = bunHere();
+  if (!bun || bun.old) {
+    // The window said so before (askInstall). Not `bun upgrade`: it doesn't work for every way of having installed it.
+    w.step(bun ? `Bringing Bun up to date: ${bun.version} is here, and Loopar needs ${BUN}` : "Installing Bun");
+    await doing(w, "bash", ["-c", `set -o pipefail; curl -fsSL '${BUN_FROM}' | bash`], { cwd: "/" });
+    bun = bunHere();
+    if (!bun || bun.old) throw new Error("Bun's installer ended, but there is no newer Bun here. See https://bun.sh");
+  }
   fs.mkdirSync(path.dirname(dir), { recursive: true });
+  try { await bringOne(w, bun.file); }
+  // Nothing was in that folder: half of a Loopar would only be in the way of trying again.
+  catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+  noteInstance(dir);
 
+  w.step("Starting its server");
+  await power(dir, "start", w.signal);
+  if (!await answers(dir, w.signal)) throw new Error("It is installed, but its server doesn't answer yet. Choose it on the left to see its log (l).");
+  w.settle("ok", "it answers");
+  const url = (await about(dir)).sites[0]?.url ?? `http://dev.localhost:${port}`;
+  w.s.answer = `Loopar is installed in ${dir}. Open ${url} in the browser to finish its setup: the database, and your user.`;
+}
+
+async function bringOne(w: Work, bun: string) {
+  const { dir, port, edge } = w.s.given as { dir: string; port: number; edge: boolean };
   w.step("Bringing Loopar");
   await doing(w, "git", ["clone", "--progress", SOURCE, dir], { cwd: path.dirname(dir), env: { GIT_TERMINAL_PROMPT: "0" } });
   if (!isLoopar(dir)) throw new Error(`What came from ${SOURCE} isn't a Loopar.`);
@@ -51,14 +74,6 @@ async function install(w: Work) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify({ ...now, port, edge: { enabled: edge } }, null, 2)}\n`);
   }
-  noteInstance(dir);
-
-  w.step("Starting its server");
-  await power(dir, "start", w.signal);
-  if (!await answers(dir, w.signal)) throw new Error("It is installed, but its server doesn't answer yet. Choose it on the left to see its log (l).");
-  w.settle("ok", "it answers");
-  const url = (await about(dir)).sites[0]?.url ?? `http://dev.localhost:${port}`;
-  w.s.answer = `Loopar is installed in ${dir}. Open ${url} in the browser to finish its setup: the database, and your user.`;
 }
 
 // ─── bringing one up to date ─────────────────────────────────────────────────

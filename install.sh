@@ -58,6 +58,12 @@ main() {
     else say "! Its installer needs bash and unzip."; fi
     [ -x "$HOME/.bun/bin/bun" ] || has bun || say "! Bun couldn't be installed. Do it by hand:  curl -fsSL https://bun.sh/install | bash"
   fi
+  for bun in "$(command -v bun || true)" "$HOME/.bun/bin/bun"; do
+    [ -n "$bun" ] && [ -x "$bun" ] || continue
+    if "$bun" --version | awk -F. '{ exit !($1 > 1 || ($1 == 1 && $2 >= 5)) }'; then old=; break; fi
+    old=$("$bun" --version)
+  done
+  [ -z "${old:-}" ] || say "! Bun $old is here, and Loopar needs 1.5: \"loopar install\" brings it up to date."
   has git || say "! git isn't installed, and it is what brings a Loopar: install it before \"loopar install\"."
 
   case "${SHELL:-}" in

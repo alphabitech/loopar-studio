@@ -9,6 +9,7 @@
  *                         │ [✓ Approve] [✎ Say what to change] [✕ Leave it]
  *                         │ › what you need, or a command
  */
+import fs from "node:fs";
 import { A, clipLine, displayWidth, onlyColors, stripAnsi } from "./ui/term.ts";
 import { state } from "./ui/state.ts";
 import { barRows, buttonRows, clock, commonModal, cut, cut2, drawModal, fmtBytes, fmtCpu, fmtDur, headRows, hr, padCells, paintLog, since, wrapText, U, UO } from "./ui/draw.ts";
@@ -209,7 +210,7 @@ function sessionLines(p: StudioState, s: Session, w: number): Line[] {
   if (live) return out;
   if (steps.length) out.push("");
 
-  if (s.status === "stopped") out.push(...prose(s.task === "install" ? "Stopped. What it had brought is in its folder." : s.applied ? "Stopped. What was already written stays: u undoes it." : "Stopped. Nothing was written.", w, A.yellow));
+  if (s.status === "stopped") out.push(...prose(s.task === "install" ? (fs.existsSync(String(s.given?.dir)) ? "Stopped. It is installed, but not started." : "Stopped. Nothing of it stays, and its folder is free again.") : s.applied ? "Stopped. What was already written stays: u undoes it." : "Stopped. Nothing was written.", w, A.yellow));
   if (s.error) out.push(...prose(s.error, w, A.red, `${A.red}✖${A.reset} `));
   if (s.answer) out.push(...prose(s.answer, w));
 

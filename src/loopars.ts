@@ -17,7 +17,7 @@ import { openWizard } from "./ui/wizard.ts";
 import { openUrl } from "./ui/open-url.ts";
 import { enterScreen, exitScreen } from "./ui/term.ts";
 import { repoInfo } from "./engine/git.ts";
-import { about, cleanEnv, CORE, logFiles, portFree, power, runtime, stats, type Proc } from "./engine/loopar.ts";
+import { about, BUN, bunHere, cleanEnv, CORE, logFiles, portFree, power, runtime, stats, type Proc } from "./engine/loopar.ts";
 import { studioState, choose, confirm, root, say, start } from "./work.ts";
 
 export interface Here {
@@ -176,11 +176,13 @@ export async function askInstall(given = "") {
   const named = () => path.join(os.homedir(), n === 1 ? "loopar" : `loopar-${n}`);
   while (fs.existsSync(named())) n++;
   const door = all.some((l) => l.about?.edge);
+  const bun = bunHere();
+  const first = !bun ? " Bun, which Loopar runs on, isn't here: it is installed first, with its own installer." : bun.old ? ` Bun ${bun.version} is here and Loopar needs ${BUN}: it is brought up to date first, with its own installer.` : "";
   openWizard("Install a Loopar", [
     { key: "dir", label: "in which folder", value: given || named().replace(os.homedir(), "~"), validate: (v: string) => { const d = folder(v); return (!fs.existsSync(d) || !fs.readdirSync(d).length) || "That folder has something inside"; } },
     { key: "port", label: "its port", value: String(freePort()), validate: (v: string) => { const p = Number(v); const who = all.find((l) => l.about?.port === p); if (!Number.isInteger(p) || p < 1024 || p > 65535) return "From 1024 to 65535"; return who ? `${who.name} has that one` : portFree(p) || "Another program is using that one"; } },
   ], (d: any) => start("install", "", "", { title: `/install ${d.dir}`, given: { dir: folder(d.dir), port: Number(d.port), edge: !door } }),
-  { submitLabel: " ⬇ Install ", body: `It is brought with git, with what it uses, and started. It takes a few minutes.${door ? " Another Loopar has the machine's port 80, so this one answers on its own port." : ""}` });
+  { submitLabel: " ⬇ Install ", body: `It is brought with git, with what it uses, and started. It takes a few minutes.${first}${door ? " Another Loopar has the machine's port 80, so this one answers on its own port." : ""}` });
 }
 
 export const LOOPAR_COMMANDS: [command: string, what: string, cost: string][] = [

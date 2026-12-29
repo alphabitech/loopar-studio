@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { bestBun } from "../src/engine/loopar.ts";
 import { target } from "../src/upgrade.ts";
 
 const HERE = path.join(import.meta.dirname, "..");
@@ -47,6 +48,14 @@ describe("the command", () => {
     expect((await loopar(["list"], LP)).code).toBe(0);
     expect((await loopar(["upgrade"], LP)).err).toContain("git pull");
   });
+});
+
+test("of the Buns there are, the first that is new enough; if none is, the first", () => {
+  const bun = (name: string, says: string) => { const f = path.join(TMP, "buns", name); write(f, `#!/bin/sh\necho ${says}\n`); fs.chmodSync(f, 0o755); return f; };
+  const old = bun("old", "1.4.5"), good = bun("good", "1.5.0"), next = bun("next", "2.0.1"), odd = bun("odd", "hello");
+  expect(bestBun([null, odd, old, path.join(TMP, "none"), good, next])).toEqual({ file: good, version: "1.5.0", old: false });
+  expect(bestBun([old, odd])).toEqual({ file: old, version: "1.4.5", old: true });
+  expect(bestBun([odd, undefined])).toBeNull();
 });
 
 describe.skipIf(!target())("install.sh and upgrade", () => {
