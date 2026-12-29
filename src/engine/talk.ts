@@ -58,9 +58,9 @@ export function inFront(root: string, look: Session["look"], known = false) {
   if (!look) return "";
   let text = "";
   try { text = fs.readFileSync(path.join(root, look.file), "utf8"); } catch { return ""; }
-  const { from, to, text: selected, unsaved } = look;
+  const { from, to, text: selected, unsaved, errors } = look;
   const seen = part(text, from > 80 ? from - 40 : 1);
-  return `[Note of the application: the user has ${look.file} open${from ? `, with this of it selected (line${to > from ? `s ${from} to ${to}` : ` ${from}`}):\n<selected>\n${selected}\n</selected>\n` : ". "}"This", "here" or "the file" is that. If what is asked isn't about it, leave it aside.${unsaved ? ` It has changes that aren't saved: ${known ? "what you read" : "below"} is what is saved.` : ""}${known ? " You read it already, and it is the same]" : `
+  return `[Note of the application: the user has ${look.file} open${from ? `, with this of it selected (line${to > from ? `s ${from} to ${to}` : ` ${from}`}):\n<selected>\n${selected}\n</selected>\n` : ". "}"This", "here" or "the file" is that. If what is asked isn't about it, leave it aside.${unsaved ? ` It has changes that aren't saved: ${known ? "what you read" : "below"} is what is saved.` : ""}${errors ? ` The editor refused to save it, and this is what the user sees:\n<errors>\n${errors}\n</errors>\nIt checks with the types the file reaches: if the code is right, say so.\n` : ""}${known ? " You read it already, and it is the same]" : `
 <file path="${look.file}">
 ${JSON.stringify(seen)}
 </file>]`}`;

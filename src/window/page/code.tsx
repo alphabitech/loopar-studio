@@ -24,7 +24,7 @@ const unsaved = () => [...left.values()].some((l) => l.texts.size);
 /** The site shows what is of the page by itself; the rest is read when the server starts. */
 const onServer = (file: string) => /\.(ts|js|json)$/.test(file) && !/\/(client|test|elements)\//.test(file) && !file.startsWith("test/");
 
-export interface Look { file: string; from: number; to: number; text: string; unsaved: boolean }
+export interface Look { file: string; from: number; to: number; text: string; unsaved: boolean; errors?: string }
 export interface Place { file: string; line: number; /** The text there, to be selected. */ spot?: Spot; /** So that the same place can be asked for twice. */ at: number }
 const name = (f: string) => f.split("/").at(-1)!;
 interface Open { path: string; hash: string | null; saved: string; why: string }
@@ -172,7 +172,12 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
     const m = await editor(), model = m.modelOf(o.path, o.saved), content = model.getValue();
     setState("Checking");
     try {
-      const wrong = await m.errorsOf(model, ready.current === o.path);
+      let wrong = await m.errorsOf(model, ready.current === o.path);
+      // Before refusing: with the types of what it is now, that may be newer than those the editor has.
+      if (wrong.length && ready.current === o.path) {
+        const use = await m.loadTypes(root, app, o.path, content).catch(() => null);
+        if (use) { use(); await new Promise((r) => setTimeout(r, 60)); wrong = await m.errorsOf(model, true); }
+      }
       if (wrong.length) { setIssues({ file: o.path, list: wrong, refused: `Not saved: it has ${plural(wrong.length, "error")}` }); setState(""); return; }
       setState("Saving");
       const { hash } = await post<{ hash: string }>("save", { root, app, path: o.path, content, hash: o.hash });
@@ -234,7 +239,9 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
 
   // What is in front goes with what is asked.
   useEffect(() => { setSelected(null); }, [now]);
-  useEffect(() => { onLook(cur ? { file: cur.path, from: selected?.from ?? 0, to: selected?.to ?? 0, text: selected?.text ?? "", unsaved: dirty.has(cur.path) } : null); }, [cur?.path, selected, cur && dirty.has(cur.path)]);
+  /** What the editor says of it, with each line: what isn't saved can't be read from the disk. */
+  const told = ({ refused, list }: NonNullable<typeof issues>) => { const model = ed.current?.getModel(); return [refused, ...list.slice(0, 20).map((i) => `Line ${i.line}: ${i.message}${model && i.line <= model.getLineCount() ? `\n  ${model.getLineContent(i.line).trim().slice(0, 300)}` : ""}`)].join("\n"); };
+  useEffect(() => { onLook(cur ? { file: cur.path, from: selected?.from ?? 0, to: selected?.to ?? 0, text: selected?.text ?? "", unsaved: dirty.has(cur.path), errors: issues?.file === cur.path ? told(issues) : undefined } : null); }, [cur?.path, selected, cur && dirty.has(cur.path), issues]);
   useEffect(() => () => onLook(null), []);
 
   const wraps = useWrap(), wrapNow = useRef(wraps); wrapNow.current = wraps;
@@ -247,7 +254,8 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
         <Wrap />
         {cur && !cur.why && <button className="yes small" disabled={!dirty.has(cur.path) || !!state} onClick={() => void save()}>{state || "Save"}</button>}</header>}
       {cur?.why && <p className="note">Only to be read. {cur.why}</p>}
-      <div className="editor" ref={box} hidden={!cur} />
+      {/* That class has the colors of the editor: its menus are put here, out of it. */}
+      <div className="editor monaco-component" ref={box} hidden={!cur} />
       {!cur && <div className="nothing"><p>Choose a file, or press a file name in the conversation.</p></div>}
       {stale && up && <p className="note">What you saved is of the server, that uses it when it starts again. <button className="link" onClick={() => { setStale(false); onRestart(); }}>Restart it</button></p>}
       {issues && issues.file === now && <div className="issues"><header><b className="bad">{issues.refused}</b>{/changed since/.test(issues.refused) && <button className="link" onClick={() => void reload(issues.file)}>Take the one on disk</button>}<button aria-label="Close" onClick={() => setIssues(null)}><Icon name="close" /></button></header>
@@ -278,5 +286,5 @@ export function Diff({ path, before, after }: { path: string; before: string | n
     });
     return () => { gone = true; close(); };
   }, [path, before, after]);
-  return <div className="editor" ref={box} />;
+  return <div className="editor monaco-component" ref={box} />;
 }

@@ -18,6 +18,9 @@
 @property BOOL connecting;
 @property BOOL leaving;
 @property(strong) NSMapTable<WKDownload *, NSURL *> *downloads;
+/** The last press of the mouse: moving the window starts from it. */
+@property(strong) NSEvent *pressed;
+@property BOOL full;
 @end
 
 @implementation Studio
@@ -107,7 +110,76 @@ static NSString *run(NSString *program, NSArray<NSString *> *arguments, NSTimeIn
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
   // Only from the page itself, not from the site that is seen inside it.
-  if (message.frameInfo.isMainFrame && [message.body isEqual:@"connect"]) [self connect];
+  if (!message.frameInfo.isMainFrame) return;
+  if ([message.body isEqual:@"connect"]) [self connect];
+  else if ([message.body isEqual:@"drag"]) { if (self.pressed && (NSEvent.pressedMouseButtons & 1)) [self.window performWindowDragWithEvent:self.pressed]; }
+  else if ([message.body isEqual:@"zoom"]) {
+    // What you chose for a double click on the bar of a window.
+    NSString *what = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+    if ([what isEqualToString:@"Minimize"]) [self.window performMiniaturize:nil];
+    else if (![what isEqualToString:@"None"]) [self.window performZoom:nil];
+  }
+}
+
+// ─── its bar ────────────────────────────────────────────────────────────────
+
+/** The headers of the page are the bar of the window: this high, in the measure of the page. app.css has the same. */
+static const double BAR = 40;
+
+/** What the page needs to be the bar: where the three buttons end, and moving the window from what isn't a button. */
+static NSString *const AS_BAR = @"addEventListener('mousedown',function(e){if(e.button||e.ctrlKey||e.clientY>=40||!e.target.closest||e.target.closest('button,a,input,textarea,select,dialog,[role=tab],[role=menu],.splitter'))return;e.preventDefault();webkit.messageHandlers.studio.postMessage(e.detail===2?'zoom':'drag')},true);if(document.documentElement)document.documentElement.dataset.bar='in'";
+
+/** Its three buttons at the middle of that bar; in full screen there are none. */
+- (void)placeBar { [self room:!self.full]; [self placeButtons]; }
+
+/** The page leaves room for the buttons, or takes it. */
+- (void)room:(BOOL)buttons {
+  if (!self.web || !self.window) return;
+  [self.web evaluateJavaScript:[NSString stringWithFormat:@"document.documentElement.dataset.bar='%@';document.documentElement.style.setProperty('--lights','%.1fpx')", buttons ? @"in" : @"full", 80 / self.web.pageZoom] completionHandler:nil];
+}
+
+- (void)placeButtons {
+  NSButton *close = [self.window standardWindowButton:NSWindowCloseButton], *mini = [self.window standardWindowButton:NSWindowMiniaturizeButton], *grow = [self.window standardWindowButton:NSWindowZoomButton];
+  NSView *bar = close.superview.superview;
+  // It is of the system: if one day it isn't as it is now, they stay where it puts them.
+  if (self.full || !mini || !grow || ![NSStringFromClass(bar.class) containsString:@"TitlebarContainer"]) return;
+  double high = MAX(28, BAR * self.web.pageZoom);
+  NSRect at = bar.frame;
+  at.size.height = high;
+  at.origin.y = bar.superview.bounds.size.height - high;
+  if (!NSEqualRects(at, bar.frame)) bar.frame = at;
+  double step = mini.frame.origin.x - close.frame.origin.x, x = 14;
+  for (NSButton *one in @[ close, mini, grow ]) {
+    NSPoint to = NSMakePoint(x, round((high - one.frame.size.height) / 2));
+    if (!NSEqualPoints(to, one.frame.origin)) [one setFrameOrigin:to];
+    x += step;
+  }
+}
+
+- (void)windowDidResize:(NSNotification *)notification { [self placeButtons]; }
+- (void)windowDidBecomeKey:(NSNotification *)notification { [self placeButtons]; }
+- (void)windowDidResignKey:(NSNotification *)notification { [self placeButtons]; }
+- (void)windowDidEndSheet:(NSNotification *)notification { [self placeButtons]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)notification { [self placeButtons]; }
+- (void)windowWillEnterFullScreen:(NSNotification *)notification { self.full = YES; [self placeBar]; }
+// Before they are back: they come with the window, not after it.
+- (void)windowWillExitFullScreen:(NSNotification *)notification { [self room:YES]; }
+- (void)windowDidFailToExitFullScreen:(NSWindow *)window { [self placeBar]; }
+- (void)windowDidExitFullScreen:(NSNotification *)notification { self.full = NO; [self placeBar]; }
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window { self.full = NO; [self placeBar]; }
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation { [self placeBar]; }
+
+/** Behind other windows the page doesn't hear the first press: there the bar is moved from here. */
+- (NSEvent *)press:(NSEvent *)event {
+  self.pressed = event;
+  if (event.window != self.window || self.window.isKeyWindow || self.window.attachedSheet || self.full) return event;
+  NSView *all = self.window.contentView.superview;
+  NSPoint at = event.locationInWindow;
+  if (all.bounds.size.height - at.y >= BAR * self.web.pageZoom || ![[all hitTest:at] isDescendantOf:self.web]) return event;
+  [NSApp activateIgnoringOtherApps:YES];
+  [self.window makeKeyAndOrderFront:nil];
+  [self.window performWindowDragWithEvent:event];
+  return nil;
 }
 
 // ─── the window ─────────────────────────────────────────────────────────────
@@ -120,6 +192,7 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
 
   WKWebViewConfiguration *config = [WKWebViewConfiguration new];
   [config.userContentController addScriptMessageHandler:self name:@"studio"];
+  [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:AS_BAR injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
   if (@available(macOS 12.3, *)) config.preferences.elementFullscreenEnabled = YES;
   self.web = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1500, 950) configuration:config];
   self.web.navigationDelegate = self;
@@ -127,7 +200,7 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
   self.web.pageZoom = [NSUserDefaults.standardUserDefaults doubleForKey:@"zoom"] ?: 1;
   if (@available(macOS 13.3, *)) self.web.inspectable = YES;
 
-  // As the bars of the page, so that the title isn't a strip of another color.
+  // As the bars of the page.
   NSColor *base = [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *look) {
     NSAppearanceName name = [look bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
     return hex([name isEqualToString:NSAppearanceNameDarkAqua] ? 0x201e2b : 0xf1eff7);
@@ -137,7 +210,7 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
   self.web.underPageBackgroundColor = base;
 
   self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1500, 950)
-                                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
                                               backing:NSBackingStoreBuffered
                                                 defer:NO];
   self.window.releasedWhenClosed = NO;
@@ -153,8 +226,10 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
   [self.window center];
   // Where it was left.
   [self.window setFrameAutosaveName:@"main"];
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) { return [self press:event]; }];
   [self.window makeKeyAndOrderFront:nil];
   [NSApp activateIgnoringOtherApps:YES];
+  [self placeBar];
   [self connect];
 }
 
@@ -288,6 +363,7 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
 - (void)zoom:(double)to {
   self.web.pageZoom = MIN(2.5, MAX(0.5, to));
   [NSUserDefaults.standardUserDefaults setDouble:self.web.pageZoom forKey:@"zoom"];
+  [self placeBar];
 }
 - (void)zoomIn:(id)sender { [self zoom:self.web.pageZoom + 0.1]; }
 - (void)zoomOut:(id)sender { [self zoom:self.web.pageZoom - 0.1]; }

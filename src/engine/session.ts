@@ -39,7 +39,7 @@ export interface Session {
   endedAt: number | null;
   steps: Step[];
   /** What was open in front of who asked, and what of it was selected (`from` 0: nothing). */
-  look: { file: string; from: number; to: number; text: string; unsaved: boolean } | null;
+  look: { file: string; from: number; to: number; text: string; unsaved: boolean; /** Why the editor didn't save it. */ errors?: string } | null;
   /** The files it read. */
   seen: string[];
   /** What it says: an answer, or what happened. */

@@ -189,6 +189,15 @@ img.big { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; bor
 .tabs [role="tab"]:hover { color: var(--ink); } .tabs [aria-selected="true"] { background: var(--sheet); border-color: var(--line); color: var(--ink); font-weight: 600; } .tabs small { margin-left: 6px; color: var(--soft); }
 .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .nothing { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 30px; color: var(--soft); text-align: center; } .nothing p { max-width: 46ch; }
+/* In the app of the Mac there is no bar above: the headers are the bar, with the three buttons of the window in the first (app/main.m says it). */
+[data-bar] :is(.left, .talk) > header, [data-bar] .tabs { height: 40px; flex: none; user-select: none; -webkit-user-select: none; cursor: default; }
+[data-bar] .left { padding-top: 0; container-type: inline-size; } [data-bar] .left > header { padding: 0; margin-bottom: 4px; }
+[data-bar="in"] .left > header { padding-left: calc(var(--lights, 78px) - 10px); }
+[data-bar] .tabs { padding-top: 0; } [data-bar] .tabs [role="tablist"] { align-self: flex-end; } [data-bar] .tabs .fold-panel { margin: 0; }
+@media (min-width: 761px) { [data-bar="in"] .no-left .tabs { padding-left: var(--lights, 78px); } }
+@container (max-width: 250px) { [data-bar="in"] .left h1 span { display: none; } }
+@container (max-width: 160px) { [data-bar="in"] .left h1 .logo { display: none; } }
+
 .alone { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; } .alone .logo { width: 54px; height: 40px; }
 
 .preview { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -243,7 +252,8 @@ img.big { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; bor
 .menu .dot { margin-left: auto; } .menu hr { margin: 5px 0; border: 0; border-top: 1px solid var(--line); } .menu > button { width: 100%; color: var(--soft); }
 .opened button.small { padding: 3px 12px; }
 .code .note { margin: 8px 12px; } .note .link { font-weight: 600; }
-.editor { flex: 1; min-height: 0; }
+/* Its menus and boxes, as the rest of the window. */
+.editor { flex: 1; min-height: 0; --vscode-cornerRadius-large: 8px; --vscode-cornerRadius-medium: 5px; --vscode-cornerRadius-small: 4px; --vscode-strokeThickness: 1px; --vscode-shadow-lg: 0 14px 40px light-dark(#16161f2b, #0000008c); }
 .editor .diff-hidden-lines { font-family: inherit; }
 .where { display: flex; align-items: center; gap: 8px; min-height: 35px; padding: 3px 8px 3px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--soft); } .where span { flex: 1; overflow-wrap: anywhere; }
 .issues { border-top: 1px solid var(--line); max-height: 34%; overflow-y: auto; font-size: 13px; padding: 7px 12px; } .issues header { display: flex; gap: 12px; align-items: center; } .issues header b { flex: 1; } .issues li button { display: flex; gap: 12px; padding: 2px 0; width: 100%; } .issues time { color: var(--faint); min-width: 30px; text-align: right; }

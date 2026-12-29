@@ -103,7 +103,7 @@ const briefs = (root: string) => sessions.conversations(root).map((thread) => {
 function looking(root: string, app: string, given: any): Session["look"] {
   if (!given?.file) return null;
   const file = String(given.file), line = (n: unknown) => Math.max(0, Math.floor(Number(n)) || 0);
-  try { return { file: open(root, appOf(root, app), file).path, from: line(given.from), to: line(given.to), text: String(given.text ?? "").slice(0, 20_000), unsaved: !!given.unsaved }; } catch { return null; }
+  try { return { file: open(root, appOf(root, app), file).path, from: line(given.from), to: line(given.to), text: String(given.text ?? "").slice(0, 20_000), unsaved: !!given.unsaved, ...(given.errors ? { errors: String(given.errors).slice(0, 8000) } : {}) }; } catch { return null; }
 }
 
 function start(root: string, { task, app, text, more }: Next) {

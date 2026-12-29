@@ -55,10 +55,13 @@ let shown = "";
 
 /** The types a file needs. Its errors count from then on. */
 export async function loadTypes(root: string, app: string, file: string, content: string) {
-  const side = /\/client\/|^packages\/(loopar\/src|shadcn|radix-env|react-env|markdown)\//.test(file) ? "client" : "server", key = `${root} ${side}`;
-  const it = had.get(key) ?? { files: new Map(), known: {}, modules: {} };
-  had.set(key, it);
-  const types = await post<CodeTypes>("types", { root, app, path: file, content, known: it.known });
+  const of = (side: string) => { const key = `${root} ${side}`, it = had.get(key) ?? { files: new Map(), known: {}, modules: {} }; had.set(key, it); return { key, it }; };
+  const ask = (side: string) => post<CodeTypes>("types", { root, app, path: file, content, known: of(side).it.known });
+  // Which project it is of, the Loopar says: what was told of the other one isn't of use.
+  const guess = /\.tsx$|\/client\//.test(file) ? "client" : "server";
+  let types = await ask(guess);
+  if (types.project !== guess) types = await ask(types.project);
+  const { key, it } = of(types.project);
   for (const f of types.files) { it.files.set(f.path, f.content); it.known[f.path] = f.hash; }
   const more = types.files.length > 0 || Object.entries(types.modules).some(([m, p]) => it.modules[m] !== p);
   Object.assign(it.modules, types.modules);
@@ -83,6 +86,8 @@ export const noTypes = () => judge(false);
 
 export interface Issue { message: string; line: number; column: number }
 
+/** Of what surrounds the file here, not of it: two apps with an entity of the same name, a type of a package written in JavaScript. */
+const NOT_ITS = new Set([2320, 2709]);
 /** Its errors as it is now: of syntax, and of types when they are loaded. */
 export async function errorsOf(model: monaco.editor.ITextModel, types: boolean): Promise<Issue[]> {
   if (!["typescript", "javascript"].includes(model.getLanguageId())) return [];
@@ -90,7 +95,7 @@ export async function errorsOf(model: monaco.editor.ITextModel, types: boolean):
   const uri = model.uri.toString();
   const found = [...await worker.getSyntacticDiagnostics(uri), ...(types && typed(uri) ? await worker.getSemanticDiagnostics(uri) : [])];
   if (model.isDisposed()) return [];
-  return found.filter((d) => d.category === 1).map((d) => {
+  return found.filter((d) => d.category === 1 && !NOT_ITS.has(d.code)).map((d) => {
     const at = model.getPositionAt(d.start ?? 0), text = d.messageText;
     return { message: typeof text === "string" ? text : text.messageText, line: at.lineNumber, column: at.column };
   });
@@ -107,7 +112,7 @@ export function paint() {
     colors: {
       "editor.background": color("sheet"), "editorGutter.background": color("sheet"), "editor.foreground": color("ink"), "editorLineNumber.foreground": color("faint"), "editorLineNumber.activeForeground": color("ink"),
       "editor.lineHighlightBorder": "#00000000", "editor.lineHighlightBackground": color("base", "aa"), "editorCursor.foreground": color("mark"), "editor.selectionBackground": color("mark", "38"),
-      "editorWidget.background": color("base"), "editorWidget.border": color("line"), "editorSuggestWidget.background": color("base"), "editorHoverWidget.background": color("base"), "diffEditor.insertedTextBackground": color("good", "26"), "diffEditor.removedTextBackground": color("bad", "26"), "diffEditor.insertedLineBackground": color("good", "14"), "diffEditor.removedLineBackground": color("bad", "14"),
+      "editorWidget.background": color("base"), "editorWidget.border": color("line"), "editorSuggestWidget.background": color("base"), "menu.background": color("base"), "menu.border": color("line"), "menu.foreground": color("ink"), "menu.separatorBackground": color("line"), "menu.selectionBackground": color("ink", "1c"), "menu.selectionForeground": color("ink"), "list.hoverBackground": color("ink", "12"), "quickInputList.focusBackground": color("ink", "1c"), "quickInputList.focusForeground": color("ink"), "focusBorder": color("faint"), "editorHoverWidget.background": color("base"), "diffEditor.insertedTextBackground": color("good", "26"), "diffEditor.removedTextBackground": color("bad", "26"), "diffEditor.insertedLineBackground": color("good", "14"), "diffEditor.removedLineBackground": color("bad", "14"),
     },
   });
   monaco.editor.setTheme("studio");

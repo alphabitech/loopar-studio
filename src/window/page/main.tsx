@@ -45,10 +45,10 @@ function Fold({ side, folded, kind, onFold }: { side: "left" | "right"; folded: 
 function Side({ folded, onFold, state, root, app, apps, live, waiting, unfolded, onUnfold, onSlot, onPick, onAnother, onModel }: { folded: boolean; onFold: () => void; state: State; root: string; app: string; apps: AppInfo[]; live: string | null; waiting: Set<string>; unfolded: boolean; onUnfold: (app: string, on: boolean) => void; onSlot: (e: HTMLElement | null) => void; onPick: (root: string, app: string) => void; onAnother: () => void; onModel: () => void }) {
   const part = Math.min(1, state.spent / state.monthly);
   return <aside className="left" inert={folded}>
-    <header><h1><Logo />Loopar Studio</h1><Fold side="left" folded={false} onFold={onFold} /></header>
+    <header><h1><Logo /><span>Loopar Studio</span></h1><Fold side="left" folded={false} onFold={onFold} /></header>
     <nav aria-label="Loopars and their apps">{state.loopars.map((l) => <section key={l.path}>
       <button className={`loopar ${l.path === root && !app ? "on" : ""}`} title={l.folder} onClick={() => onPick(l.path, "")}><i className={`lamp ${l.busy ? "busy" : l.server?.status ?? "off"}`} /><span>{l.name}</span><small>{serverWord(l) || (l.port && `:${l.port}`)}</small></button>
-      {l.path === root && <ul>{apps.map((a) => <li key={a.name}><div className={`app ${a.name === app ? "on" : ""}`}><button className="unfold" aria-label={`Files of ${nameOf(a.name)}`} aria-expanded={a.name === app && unfolded} onClick={() => onUnfold(a.name, !(a.name === app && unfolded))}><Icon name="chevron" /></button><button className={a.name === FRAMEWORK ? "inner" : ""} aria-current={a.name === app} onClick={() => onPick(l.path, a.name)}>
+      {l.path === root && <ul>{apps.map((a) => <li key={a.name}><div className={`app ${a.name === app ? "on" : ""}`}><button className="unfold" aria-label={`Files of ${nameOf(a.name)}`} aria-expanded={a.name === app && unfolded} onClick={() => onUnfold(a.name, !(a.name === app && unfolded))}><Icon name="chevron" /></button><button className={a.name === FRAMEWORK ? "inner" : ""} aria-current={a.name === app} aria-expanded={a.name === app && unfolded} onClick={() => onPick(l.path, a.name)}>
         <span>{nameOf(a.name)}</span>{live === a.name ? <Diamond kind="live" /> : waiting.has(a.name) ? <Diamond kind="waits" /> : a.changed ? <small title={`${plural(a.changed, "file")} changed since the last commit`}>{a.changed}</small> : a.ahead ? <small title={`${plural(a.ahead, "commit")} not pushed`}><Icon name="up" />{a.ahead}</small> : null}
       </button></div>{a.name === app && unfolded && <div className="explorer" ref={onSlot} />}</li>)}</ul>}
     </section>)}
@@ -275,7 +275,7 @@ function App() {
   const machine = state.machine && state.machine.task === "install" && (state.machine.status === "running" || Date.now() - (state.machine.endedAt ?? 0) < 600_000) ? <p className="aftermath"><button className="link" onClick={() => setOpen({ root: MACHINE, id: state.machine!.id })}>{state.machine.status === "running" ? "A Loopar is being installed" : "See the last install"}</button></p> : null;
 
   return <div className={`panels ${folded.left ? "no-left" : ""} ${folded.right ? "no-right" : ""}`}>
-    <Side folded={folded.left} onFold={() => fold("left")} state={state} root={root} app={app} apps={here.apps} live={live} waiting={waiting} unfolded={unfolded} onUnfold={(a, on) => { if (a !== app) pick(root, a); setUnfolded(on); }} onSlot={setSlot} onPick={(r, a) => { pick(r, a); if (a) setUnfolded(true); }} onAnother={() => setDialog("another")} onModel={() => setDialog("model")} />
+    <Side folded={folded.left} onFold={() => fold("left")} state={state} root={root} app={app} apps={here.apps} live={live} waiting={waiting} unfolded={unfolded} onUnfold={(a, on) => { if (a !== app) pick(root, a); setUnfolded(on); }} onSlot={setSlot} onPick={(r, a) => { if (a && r === root && a === app) setUnfolded(!unfolded); else { pick(r, a); if (a) setUnfolded(true); } }} onAnother={() => setDialog("another")} onModel={() => setDialog("model")} />
     <Splitter name="left" label="Width of the menu" />
     <section className="work">
       {l && !l.gone ? <>

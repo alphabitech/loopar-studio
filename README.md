@@ -90,7 +90,7 @@ src/*.ts      the terminal: what is shown and what each key does
 
 `engine/` is apart on purpose: the terminal and the window are two faces of it. Each starts a piece of work with `session.ts` and reads how it goes from its file; what comes after each (approve, correct, back to the app) is in `flow.ts`.
 
-**The app of the Mac.** `app/main.m` is only a window: it asks `loopar studio --url` where the page is and shows it, so a new program is a new app without making it again. `bin/app.ts` makes it when that file or the icon change (`app/icon.svg` is what `icon.icns` is drawn from).
+**The app of the Mac.** `app/main.m` is only a window: it asks `loopar studio --url` where the page is and shows it, so a new program is a new app without making it again. Its bar are the headers of the page (`data-bar` in `app.css`): what isn't a button there moves the window. `bin/app.ts` makes it when that file or the icon change (`app/icon.svg` is what `icon.icns` is drawn from).
 
 **The window.** `loopar studio` starts its server if it isn't there (`src/window/open.ts`), and it ends by itself when nobody has it open. The site is seen through another port, that passes it as if it were its own page (`preview.ts`): a site doesn't let another page frame it. The editor is Monaco, and the types of each file are asked to its Loopar (`code-types`). `bin/page.ts` builds the page and puts it, in one file, inside the program.
 

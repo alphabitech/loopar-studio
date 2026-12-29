@@ -66,8 +66,8 @@ test("what somebody else changed since is told, and a file it knows isn't sent a
   assert.match(it.heard[0].messages.at(-2).content, /aren't as you last saw them[^\n]*: apps\/shop\/modules\/b\.ts\n- New in the app: apps\/shop\/modules\/c\.ts/);
   it.says = [{ content: "It is a nine." }];
   const n = reply(four, "And this?");
-  four = await go({ ...n, more: { ...n.more, look: { file: A, from: 1, to: 1, text: "export const line1 = 9;", unsaved: false } } });
-  assert.match(it.heard[0].messages.at(-2).content, /selected \(line 1\)[\s\S]*line1 = 9[\s\S]*You read it already/);
+  four = await go({ ...n, more: { ...n.more, look: { file: A, from: 1, to: 1, text: "export const line1 = 9;", unsaved: false, errors: "Not saved: it has 1 error\nLine 1: Type is wrong" } } });
+  assert.match(it.heard[0].messages.at(-2).content, /selected \(line 1\)[\s\S]*line1 = 9[\s\S]*Line 1: Type is wrong[\s\S]*You read it already/);
   assert.doesNotMatch(it.heard[0].messages.at(-2).content, /<file/);
 });
 

@@ -41,7 +41,7 @@ export function Preview({ loopar, stamp, onPower }: { loopar: Loopar; stamp: num
       <div className="pick" role="group" aria-label="Width">{Object.keys(WIDTHS).map((w) => <button key={w} aria-pressed={w === width} onClick={() => setWidth(w as "Phone")}>{w}</button>)}</div>
       <a className="button" href={`${s.url}${typed.startsWith("/") ? typed : "/"}`} target="_blank" rel="noreferrer" title="Open it in the browser" aria-label="Open it in the browser"><Icon name="out" /></a>
     </header>
-    <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} title={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}</div>
+    <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} aria-label={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}</div>
   </div>;
 }
 
