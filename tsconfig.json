@@ -1,0 +1,21 @@
+{
+  // Nothing is compiled to JavaScript: Bun runs .ts by stripping the types, so
+  // every option keeps the code runnable as written (no enums, `import type`,
+  // imports that name the real file).
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "types": ["node", "bun"]
+  },
+  "include": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "bench/*.ts"]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "loopar-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Works on the apps of every Loopar of this machine with an AI model of yours, and looks after the Loopars themselves.",
+  "license": "MIT",
+  "homepage": "https://loopar.build",
+  "repository": "github:alphabitech/loopar-studio",
+  "type": "module",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "build": "bun bin/install.ts",
+    "check": "bun check --no-script -p tsconfig.json && bun lint --no-script --quiet",
+    "test": "bun test ./test --timeout 120000",
+    "bench": "bun bench/run.ts",
+    "release": "bun bin/release.ts"
+  },
+  "dependencies": {
+    "openai": "7.39.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}
