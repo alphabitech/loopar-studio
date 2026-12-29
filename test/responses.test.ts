@@ -33,9 +33,9 @@ test("it calls tools, and what it reasoned goes with the next turn", async () =>
   assert.deepEqual([last.content, seen.at(-1)], ["It is fine.", "It is fine."]);
 
   const [a, b] = asked;
-  assert.deepEqual([a.path, a.instructions, a.store, a.include, a.tools[0].name, a.tools[0].strict], ["/v1/responses", "You build.", false, ["reasoning.encrypted_content"], "read_file", false]);
-  assert.deepEqual(b.input.map((i: any) => i.type ?? i.role), ["user", "reasoning", "function_call", "function_call_output"]);
-  assert.equal(b.input[1].encrypted_content, "sealed");
+  assert.deepEqual([a.path, a.input[0], a.store, a.include, a.tools[0].name, a.tools[0].strict], ["/v1/responses", { role: "developer", content: "You build." }, false, ["reasoning.encrypted_content"], "read_file", false]);
+  assert.deepEqual(b.input.map((i: any) => i.type ?? i.role), ["developer", "user", "reasoning", "function_call", "function_call_output"]);
+  assert.equal(b.input[2].encrypted_content, "sealed");
 });
 
 test("a model that doesn't reason is asked again without that; what fails says why", async () => {

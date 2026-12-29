@@ -10,6 +10,7 @@ const LEFT: Keys = [
   ["Tab", "left side / writing"],
   ["s x r", "start stop restart it"],
   ["o", "open its site"],
+  ["w", "all this in a window"],
   ["l", "its log"],
   ["t", "its own terminal"],
   ["n", "a new app in it"],

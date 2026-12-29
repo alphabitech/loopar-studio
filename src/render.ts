@@ -13,8 +13,10 @@ import fs from "node:fs";
 import { A, clipLine, displayWidth, onlyColors, stripAnsi } from "./ui/term.ts";
 import { state } from "./ui/state.ts";
 import { barRows, buttonRows, clock, commonModal, cut, cut2, drawModal, fmtBytes, fmtCpu, fmtDur, headRows, hr, padCells, paintLog, since, wrapText, U, UO } from "./ui/draw.ts";
-import { studioState, COMMANDS, failing, MAX_ATTEMPTS, proposed, selectedApp, versionNext, working, type StudioState, type PushState } from "./work.ts";
+import { allCommands, studioState, COMMANDS, failing, proposed, selectedApp, versionNext, working, type StudioState, type PushState } from "./work.ts";
 import { clashes, core, here, isUp, loopars, LOOPAR_COMMANDS, logState, type Here } from "./loopars.ts";
+import { MAX_ATTEMPTS } from "./engine/flow.ts";
+import { FRAMEWORK } from "./engine/files.ts";
 import { money } from "./engine/settings.ts";
 import { MACHINE, type FileDiff } from "./engine/files.ts";
 import type { Session } from "./engine/session.ts";
@@ -77,7 +79,7 @@ function sidebar(p: StudioState, sbW: number, bodyH: number) {
     p.apps.forEach((a, k) => {
       const at = live?.app === a.name;
       const [n, cl] = at ? [spin(), A.yellow] : appNote(a, fails);
-      rows.push({ text: (sel) => row(a.name, n, cl, "  ", sel), action: `studio-app-${k + 1}`, sel: p.sel === k + 1 });
+      rows.push({ text: (sel) => row(nameOf(a.name), n, cl, "  ", sel), action: `studio-app-${k + 1}`, sel: p.sel === k + 1 });
     });
     if (!p.loaded) rows.push({ text: () => `   ${dim("reading…")}`, action: "", sel: false });
   });
@@ -93,6 +95,9 @@ function sidebar(p: StudioState, sbW: number, bodyH: number) {
   return out;
 }
 
+/** Of the framework, so that it isn't taken for an app. */
+const nameOf = (app: string) => (app === FRAMEWORK ? "framework" : app);
+
 // ─── what the panel shows ────────────────────────────────────────────────────
 
 const commands = (list: typeof COMMANDS, w: number) => list.map(([name, what, cost]) => `${A.primary}${name.padEnd(11)}${A.reset}${padCells(cut(what, w - 27), w - 26)}${cost === "free" ? A.green : A.yellow}${cost.padStart(14)}${A.reset}`);
@@ -106,8 +111,8 @@ function home(p: StudioState, w: number): Line[] {
   }
   if (!app) return overview(p, l, w);
   return [
-    `${A.bold}What do you want to do with ${app}?${A.reset}`,
-    ...prose("Pick a command, or say it in your own words below.", w, A.dim), "",
+    `${A.bold}What do you want to do with ${app === FRAMEWORK ? "the framework" : app}?${A.reset}`,
+    ...prose(app === FRAMEWORK ? "What changes here reaches every app of this Loopar. Pick a command, or say it in your own words below." : "Pick a command, or say it in your own words below.", w, A.dim), "",
     ...commands(COMMANDS.filter(([c]) => ["/analyze", "/repair", "/push", "/undo"].includes(c)), w),
     ...(p.model ? [] : ["", ...prose(NO_MODEL, w, A.yellow)]),
     ...attention(p, l, w, app),
@@ -117,7 +122,7 @@ function home(p: StudioState, w: number): Line[] {
 /** The commands, as one is being written. */
 function matching(p: StudioState, w: number): Line[] {
   const word = p.input.split(" ")[0]!;
-  const found = [...COMMANDS, ...LOOPAR_COMMANDS].filter(([c]) => c.startsWith(word));
+  const found = allCommands().filter(([c]) => c.startsWith(word));
   return found.length ? commands(found, w) : [dim(`There is no ${word}`)];
 }
 
@@ -128,7 +133,7 @@ function attention(p: StudioState, l: Here, w: number, only = ""): string[] {
   if (core(l)?.status === "errored") notes.push(`${c(A.red, "✖ Its server doesn't start")}  ${dim("l its log ·")} ${c(A.primary, "/repair <app>")} ${dim("finds why")}`);
   else if (down && only) notes.push(`${c(A.yellow, "▲ Its server is down")}  ${c(A.primary, "/start")}`);
   for (const [name, n] of failing()) if (!only || only === name) notes.push(`${c(A.red, `✖ ${name}`)}  its last check failed: ${n} error${n > 1 ? "s" : ""}   ${c(A.primary, `/repair ${name}`)}`);
-  for (const a of p.apps) if ((!only || only === a.name) && a.git && !a.changed && a.ahead) notes.push(`${c(A.yellow, `▲ ${a.name}`)}  ${a.ahead} commit${a.ahead > 1 ? "s" : ""} not pushed   ${c(A.primary, `/push ${a.name}`)}`);
+  for (const a of p.apps) if ((!only || only === a.name) && a.git && !a.changed && a.ahead) notes.push(`${c(A.yellow, `▲ ${nameOf(a.name)}`)}  ${a.ahead} commit${a.ahead > 1 ? "s" : ""} not pushed   ${c(A.primary, `/push ${a.name}`)}`);
   if (!only) {
     for (const x of clashes(l)) notes.push(c(A.yellow, `▲ ${x}`));
     if (l.error) notes.push(c(A.yellow, `▲ ${l.error.split("\n")[0]}`));
@@ -355,6 +360,7 @@ function buttonsOf(p: StudioState): Button[] {
   if (s.status === "running") return [...(s.task === "update-now" ? [] : [{ label: k("■ Stop", "x"), color: "red", action: "studio-stop" }]), { ...leave, label: k("Leave it working", "Esc") }];
   const say: Button = { label: k("✎ Say something", "Enter"), color: "dark", action: "studio-write" };
   if (s.plan) return [{ label: k("✓ Make it", "y"), color: "green", action: "studio-approve" }, { ...say, label: k("✎ Change it", "Enter") }, { ...leave, label: k("✕ Leave it", "Esc") }];
+  if (s.limit) return [{ label: k("✓ Change it in Loopar", "y"), color: "green", action: "studio-approve" }, { ...say, label: k("✎ Say something", "Enter") }, { ...leave, label: k("✕ Leave it", "Esc") }];
   if (s.task === "update" && s.given?.to) return [{ label: k("↓ Update it", "y"), color: "green", action: "studio-approve" }, { ...leave, label: k("✕ Not now", "Esc") }];
   if (s.task === "install" && s.status === "done") return [{ label: k("Open it", "o"), color: "green", action: "here-o" }, leave];
   if (["install", "update", "update-now"].includes(s.task)) return [leave];
@@ -394,6 +400,7 @@ function hintOf(p: StudioState) {
   if (p.view === "history") return "↑↓ move · Enter open · Esc back";
   if (p.session?.findings?.length && !p.session.changes) return "↑↓ findings · space choose · f fix · Enter write · / commands · Esc back";
   if (p.session?.given?.to && p.session.task === "update") return "y update it · ↑↓ scroll · Esc not now";
+  if (p.session?.limit) return "y change it in Loopar, and then go on here · Enter say another thing · Esc leave it";
   if (p.session?.plan) return "y make it · Enter say what to change · ↑↓ scroll · Esc leave it";
   if (p.session?.changes?.length) return "y apply · Enter say what to change · ↑↓ scroll · Esc leave it";
   if (p.session?.applied) return "u undo · p push · ↑↓ scroll · Enter write · Esc back";

@@ -27,6 +27,8 @@ export interface StudioConfig {
   /** A preset, or "other" with its own `other`. */
   use: string;
   other?: Preset;
+  /** Another one for the framework, whose changes reach every app: as `use`. None: the same. */
+  framework?: string;
   keys: Record<string, string>;
   /** Dollars. */
   monthly: number;
@@ -53,8 +55,9 @@ export function writeConfig(next: StudioConfig) {
 export interface Chosen extends Preset { apiKey: string }
 
 /** The model it works with, or null while there is none (or no key for it). */
-export function chosen(config = readConfig()): Chosen | null {
-  const preset = config.use === "other" ? config.other : PRESETS[config.use];
+export function chosen(config = readConfig(), app = ""): Chosen | null {
+  const use = (app === "loopar" && config.framework) || config.use;
+  const preset = use === "other" ? config.other : PRESETS[use];
   const apiKey = preset && config.keys[preset.key];
   return preset && apiKey ? { ...preset, apiKey } : null;
 }

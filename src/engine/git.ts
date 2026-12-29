@@ -7,10 +7,8 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { appDir } from "./files.ts";
+import { appDir, FRAMEWORK, installerOf } from "./files.ts";
 import { call } from "./loopar.ts";
-
-const FRAMEWORK = "loopar";
 
 export interface AppInfo {
   name: string;
@@ -38,9 +36,9 @@ const quiet = (p: Promise<string>) => p.catch(() => "");
 export function versionIn(text: string | null) {
   try { return (JSON.parse(text || "")?.App?.version as string) || null; } catch { return null; }
 }
-const installer = (root: string, app: string) => { try { return fs.readFileSync(path.join(appDir(root, app), "installer.json"), "utf8"); } catch { return null; } };
+const installer = (root: string, app: string) => { try { return fs.readFileSync(installerOf(root, app), "utf8"); } catch { return null; } };
 
-/** The apps on disk (the framework isn't one of them: Studio doesn't change it). */
+/** The apps on disk. The framework isn't one of them. */
 export function appNames(root: string) {
   try {
     return fs.readdirSync(path.join(root, "apps"), { withFileTypes: true })
@@ -97,6 +95,8 @@ export interface VersionState { committed: string | null; current: string | null
 
 /** The version committed and the one on disk, and whether an entity changed (sites only migrate with a new version). */
 export async function versionState(root: string, app: string, files: ChangedFile[]): Promise<VersionState> {
+  // The framework's is raised where it is published (App Manager).
+  if (app === FRAMEWORK) return { committed: null, current: null, entities: false };
   const committed = versionIn(await git(appDir(root, app), ["show", "HEAD:installer.json"]).catch(() => null));
   return { committed, current: versionIn(installer(root, app)), entities: files.some((f) => /(^|\/)entities\/.*\.def\.ts$/.test(f.path)) };
 }
@@ -109,7 +109,7 @@ export function nextVersion(version: string, step: "minor" | "patch") {
 
 /** Write the version where an installer keeps it: `App.version` and the App record. The rest stays letter by letter. */
 export function setVersion(root: string, app: string, version: string) {
-  const file = path.join(appDir(root, app), "installer.json");
+  const file = installerOf(root, app);
   const text = fs.readFileSync(file, "utf8");
   const json = JSON.parse(text);
   if (json.App) json.App.version = version;

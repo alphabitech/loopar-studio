@@ -4,7 +4,6 @@
  * date). What is done with their apps is in work.ts.
  */
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { About, SupervisorStats } from "./loopar/contract.ts";
@@ -17,7 +16,8 @@ import { openWizard } from "./ui/wizard.ts";
 import { openUrl } from "./ui/open-url.ts";
 import { enterScreen, exitScreen } from "./ui/term.ts";
 import { repoInfo } from "./engine/git.ts";
-import { about, BUN, bunHere, cleanEnv, CORE, logFiles, portFree, power, runtime, stats, type Proc } from "./engine/loopar.ts";
+import { badFolder, badPort, clashing, folder, freePort, nameIn, newFolder, short } from "./engine/machine.ts";
+import { about, BUN, bunHere, cleanEnv, CORE, logFiles, power, runtime, stats, type Proc } from "./engine/loopar.ts";
 import { studioState, choose, confirm, root, say, start } from "./work.ts";
 
 export interface Here {
@@ -50,8 +50,7 @@ export const isUp = (l: Here | null) => core(l)?.status === "online";
 export function readList() {
   const chosen = here()?.path;
   const paths = readInstances().map((i) => i.path);
-  const named = (p: string) => (paths.filter((x) => path.basename(x) === path.basename(p)).length > 1 ? path.join(path.basename(path.dirname(p)), path.basename(p)) : path.basename(p));
-  all = paths.map((p) => ({ ...(all.find((l) => l.path === p) ?? { about: null, stats: null, repo: null, error: "", busy: "", seen: false }), path: p, name: named(p), gone: !isLoopar(p) }));
+  all = paths.map((p) => ({ ...(all.find((l) => l.path === p) ?? { about: null, stats: null, repo: null, error: "", busy: "", seen: false }), path: p, name: nameIn(paths, p), gone: !isLoopar(p) }));
   const at = all.findIndex((l) => l.path === chosen);
   if (at >= 0) studioState().at = at;
   else if (studioState().at >= all.length) studioState().at = Math.max(0, all.length - 1);
@@ -85,17 +84,8 @@ export function watchLoopars() {
   void loadStats();
 }
 
-/** Two servers can't have the same port, nor two the front door of the machine. */
-export function clashes(l: Here): string[] {
-  const out: string[] = [];
-  if (!l.about) return out;
-  for (const o of all) {
-    if (o === l || !o.about || !isUp(o)) continue;
-    if (o.about.port === l.about.port) out.push(`${o.name} is using port ${l.about.port}: this one needs another ("port" in config/core.json).`);
-    else if (l.about.edge && o.about.edge?.http === l.about.edge.http) out.push(`${o.name} has the machine's port ${l.about.edge.http}: this one answers only on ${l.about.port}.`);
-  }
-  return out;
-}
+const one = (l: Here) => ({ name: l.name, about: l.about, up: isUp(l) });
+export const clashes = (l: Here) => clashing(one(l), all.filter((o) => o !== l).map(one));
 
 // ─── what is done with one ───────────────────────────────────────────────────
 
@@ -137,8 +127,6 @@ async function open(l: Here, site = "") {
   if (await openUrl(s.url)) say(`opening ${s.url}`, "ok"); else { notice(`No browser can be opened from here. The address is ${s.url}`, "warn", s.name); render(); }
 }
 
-const folder = (v: string) => path.resolve(v.replace(/^~(?=\/|$)/, os.homedir()));
-
 function add(given = "") {
   const done = (v: string) => {
     const dir = folder(v);
@@ -157,13 +145,6 @@ function forget(l: Here) {
   return confirm("Take off the list", `${l.name} (${l.path}) leaves this list. Nothing of it is deleted or stopped; it comes back when its server starts.`, " Take it off ", () => { forgetInstance(l.path); readList(); choose(Math.max(0, studioState().at - 1)); say(`${l.name} is off the list`, "ok"); });
 }
 
-function freePort() {
-  const used = new Set(all.map((l) => l.about?.port));
-  let port = 3000;
-  while (used.has(port) || !portFree(port)) port++;
-  return port;
-}
-
 export async function askInstall(given = "") {
   // Its port, and who has the machine's 80, depend on what the others have: just opened, that isn't known yet.
   if (all.some((l) => !l.gone && !l.about && !l.error)) {
@@ -172,15 +153,13 @@ export async function askInstall(given = "") {
     if (state.mode !== "list") return;
     say("");
   }
-  let n = 1;
-  const named = () => path.join(os.homedir(), n === 1 ? "loopar" : `loopar-${n}`);
-  while (fs.existsSync(named())) n++;
+  const taken = new Map(all.flatMap((l) => (l.about ? [[l.about.port, l.name] as [number, string]] : [])));
   const door = all.some((l) => l.about?.edge);
   const bun = bunHere();
   const first = !bun ? " Bun, which Loopar runs on, isn't here: it is installed first, with its own installer." : bun.old ? ` Bun ${bun.version} is here and Loopar needs ${BUN}: it is brought up to date first, with its own installer.` : "";
   openWizard("Install a Loopar", [
-    { key: "dir", label: "in which folder", value: given || named().replace(os.homedir(), "~"), validate: (v: string) => { const d = folder(v); return (!fs.existsSync(d) || !fs.readdirSync(d).length) || "That folder has something inside"; } },
-    { key: "port", label: "its port", value: String(freePort()), validate: (v: string) => { const p = Number(v); const who = all.find((l) => l.about?.port === p); if (!Number.isInteger(p) || p < 1024 || p > 65535) return "From 1024 to 65535"; return who ? `${who.name} has that one` : portFree(p) || "Another program is using that one"; } },
+    { key: "dir", label: "in which folder", value: given || short(newFolder()), validate: (v: string) => badFolder(v) || true },
+    { key: "port", label: "its port", value: String(freePort([...taken.keys()])), validate: (v: string) => badPort(v, taken) || true },
   ], (d: any) => start("install", "", "", { title: `/install ${d.dir}`, given: { dir: folder(d.dir), port: Number(d.port), edge: !door } }),
   { submitLabel: " ⬇ Install ", body: `It is brought with git, with what it uses, and started. It takes a few minutes.${first}${door ? " Another Loopar has the machine's port 80, so this one answers on its own port." : ""}` });
 }
@@ -189,12 +168,23 @@ export const LOOPAR_COMMANDS: [command: string, what: string, cost: string][] = 
   ["/start", "Start its server", ""], ["/stop", "Stop its server", ""], ["/restart", "Restart its server", ""],
   ["/open", "Open a site in the browser", ""], ["/logs", "What its server says", ""], ["/terminal", "Its own terminal: tenants, backups, tests", ""],
   ["/update", "Bring this Loopar up to date", "free"], ["/install", "Install another Loopar", "free"],
+  ["/studio", "The same in a window, with the code and the site", ""],
   ["/add", "Add one that is on this machine already", ""], ["/forget", "Take it off this list", ""],
 ];
+
+async function openWindow(at = "") {
+  try {
+    const { address, show } = await import("./window/open.ts"), { openApp } = await import("./window/app.ts");
+    if (openApp(at)) return say("It is open.");
+    const url = await address(at);
+    say(await show(url) ? "It is open in its window." : "There is no browser here. To get its address, in your shell: loopar studio");
+  } catch (e: any) { say(e.message, "error"); }
+}
 
 export function commandOf(command: string, rest: string): unknown {
   if (command === "/install") return askInstall(rest);
   if (command === "/add") return add(rest);
+  if (command === "/studio") return openWindow(here()?.path);
   const l = here();
   if (!l) return say("There is no Loopar here yet.", "error");
   if (command === "/forget") return forget(l);
@@ -210,7 +200,7 @@ export function commandOf(command: string, rest: string): unknown {
   }
 }
 
-const KEYS: Record<string, string> = { s: "/start", x: "/stop", r: "/restart", o: "/open", t: "/terminal", l: "/logs", i: "/install", u: "/update", a: "/add", d: "/forget" };
+const KEYS: Record<string, string> = { s: "/start", x: "/stop", r: "/restart", w: "/studio", o: "/open", t: "/terminal", l: "/logs", i: "/install", u: "/update", a: "/add", d: "/forget" };
 
 /** A letter with the left side chosen. */
 export function hereKey(k: string): boolean {

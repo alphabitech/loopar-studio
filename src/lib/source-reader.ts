@@ -14,7 +14,9 @@ const MAX_FOUND = 60;
 const MAX_FILE = 2_000_000;
 /** Asked each time: the bench goes to it once it is running. */
 const rootOf = () => process.cwd();
-const ROOTS = ["apps", "packages/loopar"];
+const ROOTS = ["apps", "packages", "bin", "test"];
+/** Where a search looks when it isn't told: what an app is made with. */
+const USUAL = ["apps", "packages/loopar"];
 const CODE = /\.(ts|tsx|js|jsx|css)$/;
 const SKIP = new Set(["node_modules", "dist", "build", "uploads", "backups", "sites", "coverage"]);
 
@@ -66,7 +68,7 @@ function locate(given: unknown): string | null {
 
 export function readSource(given: unknown, from?: unknown) {
   const file = locate(given);
-  if (!file) return { error: "There is no code file there. Paths start with apps/ or packages/loopar/; search_code finds them." };
+  if (!file) return { error: "There is no code file there. Paths start with apps/, packages/, bin/ or test/; search_code finds them." };
   if (fs.statSync(file).isDirectory()) {
     const entries = fs.readdirSync(file, { withFileTypes: true })
       .filter((e) => !hidden(e.name) && (e.isDirectory() || CODE.test(e.name)));
@@ -87,11 +89,11 @@ async function* codeIn(dir: string): AsyncGenerator<string> {
 }
 
 /** Where a text is in the code, as `file:line: text`; case doesn't matter. */
-export async function searchCode(query: unknown, folder?: unknown) {
+export async function searchCode(query: unknown, folder?: unknown, usual = USUAL) {
   const wanted = String(query ?? "").trim().toLowerCase();
   if (wanted.length < 3) return { error: "Search for at least 3 characters." };
   const start = folder ? locate(folder) : null;
-  if (folder && !start) return { error: "There is no code folder there. Paths start with apps/ or packages/loopar/." };
+  if (folder && !start) return { error: "There is no code folder there. Paths start with apps/, packages/, bin/ or test/." };
   const found: string[] = [];
   let total = 0;
   const look = async (file: string) => {
@@ -105,6 +107,6 @@ export async function searchCode(query: unknown, folder?: unknown) {
     });
   };
   if (start && fs.statSync(start).isFile()) { if (CODE.test(start)) await look(start); }
-  else for (const root of start ? [start] : ROOTS.map((r) => path.join(rootOf(), r))) for await (const file of codeIn(root)) await look(file);
+  else for (const root of start ? [start] : usual.map((r) => path.join(rootOf(), r))) for await (const file of codeIn(root)) await look(file);
   return { found, ...(total > found.length ? { more: total - found.length, hint: "Search in a folder, or for a longer text." } : {}) };
 }

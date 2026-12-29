@@ -15,11 +15,13 @@
  * from this terminal: with a server down it still helps, and it goes on when
  * this closes.
  */
-import fs from "node:fs";
 import path from "node:path";
-import { appInfo, appNames, changedFiles, commit, nextVersion, push as pushApp, remoteOf, secretsIn, setVersion, versionsOf, versionState, whoPushes, type AppInfo, type ChangedFile, type VersionState, type Who } from "./engine/git.ts";
+import { appInfo, appNames, nextVersion, secretsIn, versionsOf, whoPushes, type AppInfo, type ChangedFile, type VersionState, type Who } from "./engine/git.ts";
+import { prepare, refusal, send } from "./engine/push.ts";
+import { asked, commands, frameworkOpen } from "./engine/extensions.ts";
+import { approved, correcting, fixing, MAX_ATTEMPTS, reply, waits, type Next } from "./engine/flow.ts";
 import { chosen, money, PRESETS, readConfig, spentThisMonth, writeConfig, type StudioConfig } from "./engine/settings.ts";
-import { appDir, diffOf, lastUndo, MACHINE, undo, type FileDiff } from "./engine/files.ts";
+import { baseOf, diffOf, FRAMEWORK, lastUndo, MACHINE, undo, type FileDiff } from "./engine/files.ts";
 import * as sessions from "./engine/session.ts";
 import type { Session, Task } from "./engine/session.ts";
 import { state } from "./ui/state.ts";
@@ -30,8 +32,6 @@ import { quit } from "./ui/term.ts";
 import { commandOf, here, hereKey, loadLoopars, loopars, LOOPAR_COMMANDS, moveLog, openLogs } from "./loopars.ts";
 
 const APPS_EVERY_MS = 10_000;
-/** Corrections of its own change before it is left to you. */
-export const MAX_ATTEMPTS = 3;
 
 export interface PushState {
   root: string;
@@ -106,10 +106,7 @@ const busy = (p = P()) => working(p) || p.history.some((s) => s.status === "runn
 const BUSY = "Something is under way here. Wait for it, or stop it (x).";
 
 /** It is done and something waits for you. */
-export function waitsForYou(p = P()) {
-  const s = p?.session;
-  return !!s && s.status === "done" && (!!s.changes?.length || !!s.plan || !!s.given?.to || !!s.findings?.some((f) => f.fix) || (s.applied && !!s.checks?.some((c) => !c.ok)));
-}
+export const waitsForYou = (p = P()) => waits(p?.session);
 
 const show = render;
 export const say = (text: string, kind: "info" | "ok" | "error" = "info") => { state.message = text; state.messageKind = kind; render(); };
@@ -125,7 +122,9 @@ export async function loadApps(force = false) {
   reading = at;
   appsAt = Date.now();
   try {
-    const names = at ? appNames(at) : [];
+    // Loopar itself, where working on it is open.
+    const itself = at && frameworkOpen() && loopars().find((l) => l.path === at)?.about?.framework && loopars().find((l) => l.path === at)?.repo;
+    const names = at ? [...(itself ? [FRAMEWORK] : []), ...appNames(at)] : [];
     const next: AppInfo[] = [];
     // A few at a time: each asks git.
     for (let i = 0; i < names.length; i += 6) next.push(...await Promise.all(names.slice(i, i + 6).map((n) => appInfo(at, n))));
@@ -162,7 +161,7 @@ export function failing(): Map<string, number> {
 /** What was proposed while you were elsewhere, and is still the last thing of its app. */
 export function proposed(): Session[] {
   const seen = new Set<string>();
-  return P().history.filter((s) => { if (seen.has(s.app)) return false; seen.add(s.app); return s.status === "done" && (!!s.changes?.length || !!s.plan); });
+  return P().history.filter((s) => { if (seen.has(s.app)) return false; seen.add(s.app); return s.status === "done" && (!!s.changes?.length || !!s.plan || !!s.limit); });
 }
 
 let poll: ReturnType<typeof setInterval> | null = null;
@@ -204,9 +203,9 @@ function follow() {
     if (now) p.session = now;
     if (now?.status !== "running") {
       clearInterval(poll!); poll = null; ended(p.session);
-      // What it lacked is made: on with what was asked.
-      const { given, app, id, status } = p.session;
-      if (status === "done" && given?.goOn) return start("change", app, given.goOn, { after: id, title: `Now its code: ${given.ask}` });
+      // What it lacked is made, or the framework is changed: on with what was asked.
+      const next = p.session.next && sessions.read(p.where, p.session.next);
+      if (next) return openSession(next);
     }
     render();
   }, 300);
@@ -239,7 +238,7 @@ export function start(task: Task, app: string, text = "", more: Partial<Session>
   const p = P();
   const where = task === "install" ? MACHINE : root();
   if (task === "install" ? working(p) : busy(p)) return say(BUSY, "error");
-  if (needsModel(task) && !chosen()) { setUpModel(); return; }
+  if (needsModel(task) && !chosen(readConfig(), app)) { setUpModel(); return; }
   p.session = sessions.launch(where, sessions.create(where, { app, task, text, ...more }));
   p.where = where;
   p.view = "session";
@@ -253,6 +252,8 @@ export function start(task: Task, app: string, text = "", more: Partial<Session>
   follow();
   render();
 }
+
+export const go = ({ task, app, text, more }: Next) => start(task, app, text, more);
 
 export function stopWork() {
   const p = P();
@@ -271,6 +272,9 @@ export const COMMANDS: [command: string, what: string, cost: string][] = [
   ["/model", "The model, its key and the monthly limit", ""],
 ];
 
+/** With those of the extensions. */
+export const allCommands = (): typeof COMMANDS => [...COMMANDS, ...commands().map((c): [string, string, string] => [c.name, c.what, "uses AI"]), ...LOOPAR_COMMANDS];
+
 /** What was typed: a command (`/repair gym it doesn't open`) or words about the chosen app. */
 export function ask(raw = P().input) {
   const p = P();
@@ -282,18 +286,18 @@ export function ask(raw = P().input) {
   const names = p.apps.map((a) => a.name);
   if (!root() && !/^\/(install|add|model)\b/.test(text)) { p.input = text; return say("There is no Loopar here yet: /install one, or /add <folder>.", "error"); }
   if (!text.startsWith("/")) {
-    // Still talking of the app that isn't made yet.
-    if (p.view === "session" && (p.session?.task === "new" || p.session?.plan)) return start("new", p.session.plan?.into || "", text, { after: p.session.id, ...(p.session.plan?.into ? { title: text } : {}) });
-    const app = (p.view === "session" && p.session?.app) || selectedApp(p);
+    if (p.view === "session" && p.session && (p.session.app || p.session.task === "new")) return go(reply(p.session, text));
+    const app = selectedApp(p);
     if (!app) { p.input = text; return say("Choose an app first: ← and ↑↓, or a click on it.", "error"); }
-    return start("change", app, text, { after: p.view === "session" ? p.session?.id : null });
+    return start("change", app, text);
   }
   const [, command, rest] = /^(\/\S*)\s*([\s\S]*)$/.exec(text)!;
   if (command === "/model") return setUpModel();
   if (command === "/history") return openHistory();
   if (command === "/new") return start("new", "", rest, { title: `/new ${rest}`.trim() });
   if (LOOPAR_COMMANDS.some(([c]) => c === command)) return commandOf(command, rest);
-  if (!COMMANDS.some(([c]) => c === command)) return say(`There is no ${command}. There are: ${[...COMMANDS, ...LOOPAR_COMMANDS].map(([c]) => c).join(" ")}`, "error");
+  const own = commands().find((c) => c.name === command);
+  if (!own && !COMMANDS.some(([c]) => c === command)) return say(`There is no ${command}. There are: ${allCommands().map(([c]) => c).join(" ")}`, "error");
   // The longest first: an app's name may have spaces, or start like another's.
   const named = [...names].sort((a, b) => b.length - a.length).find((n) => rest.toLowerCase() === n.toLowerCase() || rest.toLowerCase().startsWith(`${n.toLowerCase()} `));
   const app = named || (p.view === "session" && p.session?.app) || selectedApp(p);
@@ -301,33 +305,29 @@ export function ask(raw = P().input) {
   if (!app) { p.input = text; return say(`Which app? ${command} <app>, or choose it on the left.`, "error"); }
   if (command === "/push") return openPush(app);
   if (command === "/undo") return askUndo(app);
+  if (own) return start("change", app, asked(own, words), { title: `${command} ${words}`.trim() });
   return start(command.slice(1) as Task, app, words);
 }
 
 // ─── deciding on what it did ─────────────────────────────────────────────────
 
 export function approve() {
-  const s = P().session;
-  if (s?.plan) return start("build", s.app, "", { after: s.id });
-  if (s?.task === "update" && s.given?.to) return start("update-now", "", "", { given: s.given });
-  if (!s?.changes?.length) return;
-  start("apply", s.app, "", { after: s.id });
+  const on = approved(P().session);
+  if (on) go(on);
 }
 
 export function fixPicked() {
-  const p = P(), s = p.session;
-  const list = (s?.findings || []).map((f, i) => ({ f, i })).filter(({ i }) => p.picked.has(i));
-  if (!s || !list.length) return say("Choose at least one (space).", "error");
-  start("change", s.app, `Fix ${list.length > 1 ? "these" : "this"}, and nothing else:\n${list.map(({ f }) => `- ${f.title} (${f.file}${f.line ? `:${f.line}` : ""}): ${f.why}`).join("\n")}`, { after: s.id, title: `Fix: ${list.map(({ f }) => f.title).join(" · ")}` });
+  const p = P(), on = p.session && fixing(p.session, p.picked);
+  if (!on) return say("Choose at least one (space).", "error");
+  go(on);
 }
 
-/** The checks fail after its change: it corrects it, a few times at most. */
 export function correct() {
   const s = P().session;
   if (!s?.applied || !s.checks?.some((c) => !c.ok)) return;
-  if (s.attempt + 1 >= MAX_ATTEMPTS) return say(`It tried ${MAX_ATTEMPTS} times. Undo it (u), or tell it what to do in your own words (Enter).`, "error");
-  const failed = s.checks.filter((c) => !c.ok);
-  start("change", s.app, `After your change these checks fail. Correct it:\n${failed.map((c) => `${c.name}: ${c.note}\n${c.problems.slice(0, 20).map((x) => `  ${x.file}:${x.line} ${x.text}`).join("\n")}${c.output ? `\n${c.output.slice(-1500)}` : ""}`).join("\n")}`, { after: s.id, attempt: s.attempt + 1, title: "Correct what the checks say" });
+  const on = correcting(s);
+  if (!on) return say(`It tried ${MAX_ATTEMPTS} times. Undo it (u), or tell it what to do in your own words (Enter).`, "error");
+  go(on);
 }
 
 export function confirm(title: string, question: string, yesLabel: string, onYes: () => unknown) {
@@ -342,7 +342,7 @@ export function askUndo(app = P().session?.app || selectedApp()) {
   const u = lastUndo(root(), app);
   if (!u) return say(`Studio has changed nothing to undo in ${app}.`);
   const when = new Date(u.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-  const files = u.changes.map((c) => path.relative(`apps/${app}`, c.path));
+  const files = u.changes.map((c) => path.relative(baseOf(app) || ".", c.path));
   const question = u.build?.part
     ? `Take back what Studio made in ${app} (${when}): ${u.build.part}? It leaves ${u.build.site}, and its folders are kept aside in backups/. If it has records already, nothing is touched.`
     : u.build
@@ -402,7 +402,9 @@ export function setUpModel() {
     { key: "use", label: `model: ${[...Object.keys(PRESETS), "other"].join(" | ")}`, value: config.use || "pro", validate: (v: string) => !!PRESETS[v] || v === "other" || `One of: ${Object.keys(PRESETS).join(", ")}, other` },
     { ...keyStep((d) => d.use === "other" || !!config.keys[PRESETS[d.use]?.key]) },
     monthly,
+    ...(frameworkOpen() ? [{ key: "framework", label: `for Loopar itself: same | ${[...Object.keys(PRESETS), "other"].join(" | ")}`, value: config.framework || "same", validate: (v: string, d: any) => v === "same" || v === d.use || (!!PRESETS[v] && !!config.keys[PRESETS[v].key]) || (v === "other" && !!config.other && !!config.keys.other) || (PRESETS[v] || v === "other" ? "Give that one its key first: choose it as the model once" : "same, or one of the list") }] : []),
   ], (d: any) => {
+    if (d.framework) config.framework = d.framework === "same" ? undefined : d.framework;
     if (d.use !== "other") {
       const { key } = PRESETS[d.use];
       return finish({ ...config, use: d.use, monthly: Number(d.monthly), keys: d.apiKey ? { ...config.keys, [key]: d.apiKey } : config.keys });
@@ -441,17 +443,11 @@ export function openPush(app: string) {
 
 async function readPush(q: PushState) {
   try {
-    const [files, info, remote] = await Promise.all([changedFiles(q.root, q.app), appInfo(q.root, q.app), remoteOf(q.root, q.app)]);
-    // New files that look like notes or leftovers aren't chosen for you.
-    q.files = files.map((f) => ({ ...f, on: !(f.untracked && !/\.(ts|tsx|js|jsx|css|json|md|svg|png|jpe?g|webp|gif|woff2?)$/i.test(f.path)) && !/(^|\/)(\.DS_Store|\.env.*)$/.test(f.path) }));
-    q.ahead = info.ahead; q.behind = info.behind; q.remote = remote;
-    q.version = await versionState(q.root, q.app, files);
-    // Sites only migrate an entity with a new version.
-    if (q.version.entities && q.version.current === q.version.committed) q.bump = "minor";
-    if (!files.length) q.message = "";
+    Object.assign(q, await prepare(q.root, q.app));
+    if (!q.files.length) q.message = "";
     q.loading = false;
     show();
-    await Promise.all([loadDiff(q), whoPushes(q.root, q.app).then((w) => { q.who = w; }), secretsIn(q.root, q.app, files.map((f) => f.path)).then((s) => { q.secrets = s; })]);
+    await Promise.all([loadDiff(q), whoPushes(q.root, q.app).then((w) => { q.who = w; }), secretsIn(q.root, q.app, q.files.map((f) => f.path)).then((s) => { q.secrets = s; })]);
   } catch (e) { q.loading = false; q.error = errText(e); }
   show();
 }
@@ -504,7 +500,7 @@ export async function suggest() {
   if (!q || q.busy) return;
   const files = q.files.filter((f) => f.on).map((f) => f.path);
   if (!files.length) return say("Choose at least one file (space).", "error");
-  if (!chosen()) return setUpModel();
+  if (!chosen(readConfig(), q.app)) return setUpModel();
   if (q.secrets.length) return say("There seem to be keys in what changed: it isn't sent to an AI.", "error");
   q.busy = "asking for a message";
   render();
@@ -524,9 +520,8 @@ export function sendPush(only = false) {
   const p = P(), q = p.push;
   if (!q || q.busy || q.loading || q.done) return;
   const files = q.files.filter((f) => f.on);
-  if (!files.length && (only || !q.ahead)) return say(q.files.length ? "Choose at least one file (space)." : "There is nothing to commit or push.", "error");
-  if (!only && q.behind) return say(`The repository has ${q.behind} commit${q.behind > 1 ? "s" : ""} you don't have: pull first (App Manager). You can commit now (c) and push later.`, "error");
-  if (!only && !q.remote) return say("It has no remote repository: connect it in the desk, App Manager › Publish.", "error");
+  const no = refusal({ ...q, files: files.map((f) => f.path), only }, q.files.length);
+  if (no) return say(no, "error");
   if (files.length && !q.message.trim()) { editMessage(); return say("What changes? Write the message; Enter keeps it."); }
   const risky = q.secrets.filter((s) => files.some((f) => s.startsWith(`${f.path}:`)));
   const go = () => { void doPush(q, files.map((f) => f.path), only); };
@@ -535,34 +530,11 @@ export function sendPush(only = false) {
 }
 
 async function doPush(q: PushState, files: string[], only: boolean) {
-  const done: string[] = [];
-  const installer = path.join(appDir(q.root, q.app), "installer.json");
-  const next = files.length ? versionNext(q) : null;
-  let before: string | null = null;
   q.error = "";
-  try {
-    q.who ??= await whoPushes(q.root, q.app);
-    if (files.length) {
-      q.busy = "committing"; render();
-      if (next) { before = fs.readFileSync(installer, "utf8"); setVersion(q.root, q.app, next); }
-      const list = next && !files.includes("installer.json") ? [...files, "installer.json"] : files;
-      const { sha, tag } = await commit(q.root, q.app, { files: list, message: q.message, who: q.who });
-      before = null;
-      done.push(`Commit ${sha} · ${q.message}`);
-      if (tag) done.push(`Version ${tag}`);
-    }
-    if (!only) {
-      q.busy = `pushing${q.who.by === "loopar" ? ` with ${q.who.account}` : ""}`; render();
-      await pushApp(q.root, q.app, q.who);
-      done.push(`Pushed to ${q.remote.replace(/^https:\/\//, "").replace(/\.git$/, "")}`);
-    }
-    q.done = done;
-  } catch (e) {
-    // The version goes back with the commit that didn't happen.
-    if (before !== null) fs.writeFileSync(installer, before);
-    q.error = errText(e);
-    if (done.length) { q.done = done; q.files = []; }
-  }
+  q.busy = "seeing who pushes"; render();
+  const { done, error } = await send(q.root, q.app, { ...q, files, only }, (what) => { q.busy = what; render(); });
+  q.error = error;
+  if (!error || done.length) { q.done = done; if (error) q.files = []; }
   q.busy = "";
   await loadApps(true);
   render();
@@ -730,7 +702,7 @@ export function studioKey(ch: string | null, seq: string): boolean {
   }
   if (seq === "\x1b[A") { scrollStudio(-1); return true; }
   if (seq === "\x1b[B") { scrollStudio(1); return true; }
-  if (key === "y" && (s.changes?.length || s.plan || s.given?.to)) { approve(); return true; }
+  if (key === "y" && approved(s)) { approve(); return true; }
   if (key === "f" && s.applied) { correct(); return true; }
   if (key === "u" && s.applied) { askUndo(s.app); return true; }
   if (key === "p" && s.applied) { openPush(s.app); return true; }

@@ -20,9 +20,12 @@ const args = process.argv.slice(2);
 const HELP = `Loopar Studio ${pkg.version}
 
   loopar                    open it: the Loopars of this machine and their apps
+  loopar studio             the same in a window, with the code and the site
   loopar install [folder]   a new Loopar on this machine
   loopar list               the Loopars there are, as JSON
   loopar upgrade            bring Studio itself up to date
+  loopar extend [what]      its extensions; what: owner/repo, or a folder, to add
+                            one or bring it up to date (--remove <name>)
   loopar --at <folder>      open it on that Loopar
 
 Inside a Loopar's folder, what isn't one of these is a command of that Loopar,
@@ -95,14 +98,45 @@ async function screen(open = "") {
   setInterval(() => process.stdout.write(A.mouseKeep), 2000);
 }
 
+async function openWindow([first, second]: string[]) {
+  // `--url`: only its address, for the app of the Mac (app/main.m), that shows it.
+  const only = first === "--url", given = only ? second : first;
+  const { address, show } = await import("./window/open.ts"), { openApp } = await import("./window/app.ts"), { noteInstance } = await import("./loopar/instances.ts");
+  try {
+    const at = only && !given ? null : await around(given || process.cwd());
+    if (at) noteInstance(at);
+    if (only) { console.log(await address(at ?? "")); return 0; }
+    if (openApp(at ?? "")) { console.log("Loopar Studio is open."); return 0; }
+    const url = await address(at ?? "");
+    if (await show(url)) console.log("Loopar Studio is open in its window.");
+    else console.log(`There is no browser here. Within a minute, open this address on this machine:\n\n  ${url}`);
+    return 0;
+  } catch (e: any) { console.error(e.message); return 1; }
+}
+
+async function extendWith([what, name]: string[]) {
+  const { extend, extensions, remove } = await import("./engine/extensions.ts");
+  const line = (e: ReturnType<typeof extend>) => `${e.name}  ${e.description}${e.framework ? "\n  opens working on Loopar itself" : ""}${e.commands.length ? `\n  commands: ${e.commands.map((c) => c.name).join(" ")}` : ""}${e.linked ? "\n  from a folder of yours" : ""}`;
+  try {
+    if (what === "--remove") { remove(name || ""); console.log(`✓ ${name} is out.`); return 0; }
+    if (what) { console.log(`✓ ${line(extend(what))}`); return 0; }
+    const all = extensions();
+    console.log(all.length ? all.map(line).join("\n\n") : "There is none. loopar extend <owner/repo | folder> adds one: texts that Studio is given (knowledge, commands), never code that is run.");
+    return 0;
+  } catch (e: any) { console.error(e.message); return 1; }
+}
+
 async function main() {
   const [first] = args;
   if (first === "__work") return (await import("./engine/run.ts")).main(args[1]!, args[2]!);
   if (!first || first === "--at") return screen();
   if (first === "install") return screen("/install");
+  if (first === "__window") { (await import("./window/server.ts")).serve(); return; }
   let code = 0;
   if (first === "--version" || first === "-v") console.log(pkg.version);
   else if (first === "list") await list();
+  else if (first === "studio" || first === "window") code = await openWindow(args.slice(1));
+  else if (first === "extend") code = await extendWith(args.slice(1));
   else if (first === "upgrade") code = await (await import("./upgrade.ts")).upgrade();
   else {
     const root = first.startsWith("-") ? null : await around(process.cwd());

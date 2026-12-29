@@ -5,10 +5,12 @@
  */
 import type { Kit, PlanView } from "../loopar/contract.ts";
 import { converse, model, type Tool } from "./chat.ts";
-import { keepUndo } from "./files.ts";
+import { hashOf, keepUndo } from "./files.ts";
+import { drop, keep, recall, type Kept } from "./kept.ts";
 import { about, call, serverStatus } from "./loopar.ts";
 import * as sessions from "./session.ts";
 import { onlyNew } from "./only-new.ts";
+import { since } from "./talk.ts";
 import { check, checks, language, type Work } from "./tasks.ts";
 
 /** Everything here is done by the running server. */
@@ -25,17 +27,27 @@ const doing: Record<string, (a: any) => string> = {
 
 /** A plan for `text`. `into`: the app it is for, and what was asked there, whose code comes after. */
 async function plan(w: Work, text: string, into: { app: string; ask: string } | null = null) {
-  model();
+  const m = model(), by = `${m.baseURL} ${m.model}`;
   await ready(w);
-  w.step("Asking Loopar how its apps are made");
+  w.step("Asking Loopar how its apps are made", "run", "", { kind: "think" });
   const app = into?.app;
   const kit: Kit = await call(w.root, "build-kit", app ? { app } : {}, { signal: w.signal });
   if (app && !kit.app) throw new Error("This Loopar doesn't know yet how to add to an app from here. If you just updated it, restart it (/restart); else update it (/update), or make it in the desk.");
   const before = w.s.after ? sessions.read(w.root, w.s.after) : null;
-  w.step("Thinking about it");
+  // Going on with the same plan, all that was said of it is there.
+  const base = hashOf(kit.system), was = before && (before.plan || before.task === "new") ? recall(w.root, w.s, "plan", by, () => base) : null;
+  const news = was ? since(was.of, was.since, app || w.s.app) : [];
+  const messages: any[] = [
+    ...(was ? was.talk.messages : [{ role: "system", content: kit.system }]),
+    ...(news.length ? [{ role: "user", content: `[Note of the application, since then:\n${news.join("\n")}]` }] : []),
+    ...(before && !was ? [{ role: "user", content: `[Note of the application, what came before: the user asked for "${before.text}". ${before.plan ? `You proposed this plan, not built yet: ${JSON.stringify(before.plan.plan).slice(0, 60_000)}` : `You answered: ${before.answer.slice(0, 4000)}`}]` }] : []),
+    { role: "user", content: text || `I want a new app. (The user gave no detail: ask, in ${language()}, what it is for.)` },
+  ];
+  const kept: Kept = { app: app ?? "", model: by, base, start: [], topics: [], files: {}, list: [], draft: [], messages };
+  w.step("Thinking about it", "run", "", { kind: "think" });
   let refused = "";
   const tools: Tool[] = kit.tools.map((spec: Tool["spec"]) => (spec.function.name === kit.proposes ? {
-    spec, ends: true, step: () => "Checking the plan",
+    spec, ends: true, step: () => "Checking the plan", did: () => ({ kind: "think" }),
     run: async (plan) => {
       const r = await call(w.root, "build-check", { site: kit.site, plan, ...(app ? { app } : {}) }, { signal: w.signal });
       if (r.problems.length || !r.view) throw new Error(refused = r.problems.join("\n") || "The plan is empty.");
@@ -49,12 +61,8 @@ async function plan(w: Work, text: string, into: { app: string; ask: string } | 
     run: (args) => call(w.root, "build-tool", { site: kit.site, name: spec.function.name, args }, { signal: w.signal }),
   }));
   const answer = await converse({
-    app: app || "new", task: w.s.task, signal: w.signal, tools, onStep: (l) => w.step(l), onCost: (c) => { w.s.cost += c; w.save(); },
-    messages: [
-      { role: "system", content: kit.system },
-      ...(before ? [{ role: "user", content: `[Note of the application, what came before: the user asked for "${before.text}". ${before.plan ? `You proposed this plan, not built yet: ${JSON.stringify(before.plan.plan).slice(0, 60_000)}` : `You answered: ${before.answer.slice(0, 4000)}`}]` }] : []),
-      { role: "user", content: text || `I want a new app. (The user gave no detail: ask, in ${language()}, what it is for.)` },
-    ],
+    app: app || "new", task: w.s.task, signal: w.signal, tools, onStep: w.onStep, onCost: (c) => { w.s.cost += c; w.save(); }, messages,
+    onTurn: () => { keep(w.root, w.s.id, "plan", kept); if (was) drop(w.root, was.of.id, ["plan"]); },
   }).catch((e) => { throw refused && !w.signal.aborted ? new Error(`${e.message}\nThe last plan it made couldn't be built: ${refused}`) : e; });
   if (!w.s.plan) w.s.answer = answer;
 }
@@ -78,7 +86,7 @@ async function build(w: Work) {
   w.s.app = into || view.app;
   w.s.summary = from.summary;
   // What failed already in an app that exists isn't of this.
-  if (into) w.step("Seeing how the checks were");
+  if (into) w.step("Seeing how the checks were", "run", "", { kind: "check" });
   const was = into ? [await check(w, "types"), await check(w, "layers")] : [];
   w.step(`Making ${into ? from.summary : view.app}`, "run", `in ${site}`);
   const r = await call(w.root, "build", { site, plan }, { timeoutMs: 11 * 60_000 });

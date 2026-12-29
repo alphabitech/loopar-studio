@@ -7,9 +7,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { appDir } from "./files.ts";
+import { appDir, FRAMEWORK } from "./files.ts";
+import { guidesFor } from "./extensions.ts";
 
-export interface Topic { name: string; title: string; when: string; text: string }
+export interface Topic { name: string; title: string; when: string; text: string; /** Files it is about, as globs: "> files: …", its third line. */ files: string[] }
 
 function topicsIn(dir: string, prefix = ""): Topic[] {
   let files: string[] = [];
@@ -17,7 +18,8 @@ function topicsIn(dir: string, prefix = ""): Topic[] {
   return files.flatMap((f) => {
     const text = fs.readFileSync(path.join(dir, f), "utf8").slice(0, 20_000);
     const [, title, when] = /^# (.+)\n+> (.+)/.exec(text) || [];
-    return title ? [{ name: prefix + f.slice(0, -3), title, when, text }] : [];
+    const files = /^# .+\n+> .+\n> files: (.+)/.exec(text)?.[1]?.split(/,\s*/) ?? [];
+    return title ? [{ name: prefix + f.slice(0, -3), title, when, text, files }] : [];
   });
 }
 
@@ -32,6 +34,8 @@ function below(root: string, app: string, seen = new Set<string>()): string[] {
 /** `STUDIO_NO_GUIDE`: as it was without one, to compare (bench/). */
 export const topicsFor = (root: string, app: string): Topic[] => (process.env.STUDIO_NO_GUIDE ? [] : [
   ...topicsIn(path.join(root, "packages/loopar/guide")),
+  // Of an extension: what comes later is what counts, for a topic of the same name.
+  ...guidesFor(app === FRAMEWORK).flatMap((dir) => topicsIn(dir)),
   ...below(root, app).flatMap((a) => topicsIn(path.join(appDir(root, a), "guide"), `${a}/`)),
 ]);
 
@@ -51,11 +55,13 @@ export function topicOf(rel: string): string {
 
 /** The guide along one conversation: what was read isn't told twice. */
 export class Guide {
+  declare of: string;
   declare topics: Topic[];
   declare read: Set<string>;
   declare start: Topic[];
   constructor(root: string, app: string, first: string[]) {
-    this.topics = topicsFor(root, app);
+    this.topics = [...new Map(topicsFor(root, app).map((t) => [t.name, t])).values()];
+    this.of = app;
     this.start = this.topics.filter((t) => first.includes(t.name));
     this.read = new Set(this.start.map((t) => t.name));
   }
@@ -63,7 +69,7 @@ export class Guide {
   /** For the instructions; "" when this Loopar has no guide. */
   get text() {
     if (!this.topics.length) return "";
-    return `How an app is made here, by topics:
+    return `How ${this.of === FRAMEWORK ? "Loopar and its apps are" : "an app is"} made here, by topics:
 ${this.topics.map((t) => `- ${t.name}: ${t.when}`).join("\n")}
 Before you change something, or say how it is done, read the ones it touches with read_guide, all in one call. They are of this version of Loopar: when they and what you remember disagree, they are right.${this.start.map((t) => `\n\n<guide topic="${t.name}">\n${t.text.trim()}\n</guide>`).join("")}`;
   }
@@ -83,7 +89,7 @@ Before you change something, or say how it is done, read the ones it touches wit
 
   /** The first time it writes a kind of file without having read how it is written, it reads it. */
   before(rel: string) {
-    const t = this.topics.find((x) => x.name === topicOf(rel));
+    const t = this.topics.find((x) => x.files.some((g) => new Bun.Glob(g).match(rel))) ?? this.topics.find((x) => rel.startsWith("apps/") && x.name === topicOf(rel));
     if (!t || this.read.has(t.name)) return;
     this.read.add(t.name);
     throw new Error(`Not written yet: this is how a file like ${rel} is made here. Read it, correct what you were going to write if it needs it, and send it again.\n\n${t.text}`);

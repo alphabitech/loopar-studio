@@ -1,7 +1,7 @@
-import type { CheckResult } from "../loopar/contract.ts";
+import type { Check } from "./session.ts";
 
 /** What fails now and didn't before: what was there already isn't of this change. */
-export function onlyNew(now: CheckResult[], before: CheckResult[]): CheckResult[] {
+export function onlyNew(now: Check[], before: Check[]): Check[] {
   return now.map((c) => {
     const was = before.find((b) => b.name === c.name);
     if (c.ok || !was || was.ok) return c;

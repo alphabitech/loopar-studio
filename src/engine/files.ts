@@ -1,13 +1,14 @@
 /**
- * What Studio writes: files of one app, never of the framework. Edits
- * are kept in memory (a Draft) until they are approved; what they replace is
- * kept aside, so they can be undone.
+ * What Studio writes: files of one app, or of the framework where that is
+ * open (extensions.ts). Edits are kept in memory (a Draft) until they are approved; what they
+ * replace is kept aside, so they can be undone.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { diffLines, type DiffLine } from "../lib/diff-lines.ts";
 import { withoutNumbers } from "../lib/source-reader.ts";
 import { home } from "../loopar/instances.ts";
+import { frameworkOpen } from "./extensions.ts";
 import { call } from "./loopar.ts";
 
 /** Instead of a Loopar's folder: work that is of none yet (installing one). */
@@ -16,33 +17,46 @@ export const MACHINE = "@machine";
 export const studioDir = (root: string) => (root === MACHINE ? path.join(home(), "studio") : path.join(root, ".loopar/studio"));
 const undoDir = (root: string) => path.join(studioDir(root), "undo");
 
-const WRITABLE = /\.(ts|tsx|js|jsx|css|json|md)$/;
+export const TEXT = /\.(ts|tsx|js|jsx|css|json|md)$/;
 const SKIP = new Set(["node_modules", "dist", "build", "uploads", "backups"]);
-const FRAMEWORK = "loopar";
+export const hiddenPart = (name: string) => name.startsWith(".") || SKIP.has(name);
+/** Loopar itself, worked on as one more app: its repository is the whole Loopar. */
+export const FRAMEWORK = "loopar";
+/** The code of the framework. Everything else there is of whoever uses it: sites, settings, other apps. */
+export const FRAMEWORK_CODE = ["packages", "apps/loopar", "bin", "test"];
 
 export interface Change { path: string; before: string | null; after: string }
 export interface FileDiff { path: string; added: number; removed: number; created: boolean; lines: DiffLine[] }
 
-export const appDir = (root: string, app: string) => path.join(root, "apps", app);
+/** To know whether a file is still as it was. */
+export const hashOf = (text: string) => new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 16);
+
+export const appDir = (root: string, app: string) => (app === FRAMEWORK ? root : path.join(root, "apps", app));
+/** How its files start, from the root. */
+export const baseOf = (app: string) => (app === FRAMEWORK ? "" : `apps/${app}/`);
+export const installerOf = (root: string, app: string) => path.join(root, "apps", app, "installer.json");
 
 /** The absolute path of a file of `app` Studio may write; throws with the reason otherwise. */
 export function writable(root: string, app: string, given: unknown): { rel: string; abs: string } {
   const rel = path.posix.normalize(String(given ?? "").trim().replace(/^\/+/, ""));
-  const base = `apps/${app}/`;
-  if (app === FRAMEWORK || !rel.startsWith(base)) throw new Error(`Only files of apps/${app}/ can be changed, not ${rel}. What the framework or another app does wrong is told to the user, not changed.`);
+  const base = app === FRAMEWORK ? FRAMEWORK_CODE.map((d) => `${d}/`).find((d) => rel.startsWith(d)) : baseOf(app);
+  if (app === FRAMEWORK && !frameworkOpen()) throw new Error("Loopar itself is only changed where its extension is (loopar extend).");
+  if (app === FRAMEWORK && !base) throw new Error(`${rel} isn't of the framework: only ${FRAMEWORK_CODE.join("/, ")}/ can be changed here. An app is changed on its own.`);
+  if (!base || !rel.startsWith(base)) throw new Error(`Only files of apps/${app}/ can be changed, not ${rel}. What the framework or another app does wrong is told to the user, not changed.`);
   const inside = rel.slice(base.length).split("/");
-  if (rel === `${base}installer.json`) throw new Error("installer.json is written by Loopar: it isn't changed by hand.");
-  if (inside.some((p) => p.startsWith(".") || SKIP.has(p)) || !WRITABLE.test(rel)) throw new Error(`${rel} isn't a file that can be changed here.`);
+  if (/(^|\/)package\.json$/.test(rel) && app === FRAMEWORK) throw new Error("What the framework depends on isn't changed from here: tell the user.");
+  if (/^apps\/[^/]+\/installer\.json$/.test(rel)) throw new Error("installer.json is written by Loopar: it isn't changed by hand.");
+  if (inside.some(hiddenPart) || !TEXT.test(rel)) throw new Error(`${rel} isn't a file that can be changed here.`);
   const abs = path.join(root, rel);
   // A link may not lead out of the app: the nearest folder that exists decides.
   let real = abs;
   while (!fs.existsSync(real)) real = path.dirname(real);
-  const from = path.relative(fs.realpathSync(appDir(root, app)), fs.realpathSync(real));
+  const from = path.relative(fs.realpathSync(path.join(root, base)), fs.realpathSync(real));
   if (from.startsWith("..") || path.isAbsolute(from)) throw new Error(`${rel} is outside the app.`);
   return { rel, abs };
 }
 
-const parses = (rel: string, content: string): string | null => {
+export const parses = (rel: string, content: string): string | null => {
   try {
     if (rel.endsWith(".json")) JSON.parse(content);
     const loader = /\.(tsx|ts|jsx|js)$/.exec(rel)?.[1] as "ts" | undefined;
@@ -94,7 +108,7 @@ export class Draft {
   write(given: unknown, content: unknown) {
     const { rel, abs } = writable(this.root, this.app, given);
     // Its files alone aren't an entity: its record, its table and its line in installer.json are written by the desk.
-    if (rel.endsWith(".def.ts") && !fs.existsSync(abs)) throw new Error(`${rel} would be a new entity or page, and those aren't made by writing their files: they would have no table and couldn't be opened. make_entities is how they are made; without it, tell the user to make it in the desk, and that you go on from there.`);
+    if (rel.startsWith("apps/") && rel.endsWith(".def.ts") && !fs.existsSync(abs)) throw new Error(`${rel} would be a new entity or page, and those aren't made by writing their files: they would have no table and couldn't be opened. make_entities is how they are made; without it, tell the user to make it in the desk, and that you go on from there.`);
     this.#put(rel, abs, String(content ?? ""));
     return { ok: true, path: rel };
   }

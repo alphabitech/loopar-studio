@@ -1,6 +1,6 @@
 {
   "name": "loopar-studio",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "Works on the apps of every Loopar of this machine with an AI model of yours, and looks after the Loopars themselves.",
   "license": "MIT",
@@ -19,10 +19,16 @@
     "release": "bun bin/release.ts"
   },
   "dependencies": {
-    "openai": "7.39.0"
+    "@fontsource-variable/recursive": "6.0.1",
+    "monaco-editor": "0.58.0",
+    "openai": "7.39.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",
+    "@types/react": "19",
+    "@types/react-dom": "19",
     "typescript": "7.1.2"
   }
 }

@@ -65,13 +65,13 @@ export function cleanEnv(more: Record<string, string> = {}): NodeJS.ProcessEnv {
 export interface Ran { code: number; out: string }
 
 /** Run a program to its end, with everything it starts stopped if we are. `onLine`: as it speaks. */
-export function run(command: string, args: string[], { cwd, input, env = {}, signal, timeoutMs = 5 * 60_000, onLine, errors = true }: { cwd: string; input?: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; onLine?: (line: string) => void; errors?: boolean }): Promise<Ran> {
+export function run(command: string, args: string[], { cwd, input, env = {}, signal, timeoutMs = 5 * 60_000, onLine, errors = true, max = 4_000_000 }: { cwd: string; input?: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; onLine?: (line: string) => void; errors?: boolean; /** Of what it says, the last of it. */ max?: number }): Promise<Ran> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
     const child = spawn(command, args, { cwd, env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...env }), stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
     let out = "", late = false, line = "";
     const add = (b: Buffer) => {
-      out = (out + b).slice(-4_000_000);
+      out = (out + b).slice(-max);
       if (!onLine) return;
       const parts = (line + b).split(/[\r\n]+/);
       line = parts.pop()!;
@@ -102,7 +102,7 @@ const OLD = "This Loopar is older than Studio. Update it first (/update): then i
 /** Ask one of its ops. */
 export async function call<K extends keyof Ops>(root: string, op: K, args: Ops[K][0], { signal, timeoutMs = 60_000 }: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Ops[K][1]> {
   if (!knowsUs(root)) throw Object.assign(new Error(OLD), { code: "OLD" });
-  const { out } = await run(runtime(), [AGENT, op, "-"], { cwd: root, input: JSON.stringify(args), signal, timeoutMs, errors: true });
+  const { out } = await run(runtime(), [AGENT, op, "-"], { cwd: root, input: JSON.stringify(args), signal, timeoutMs, max: 64_000_000 });
   const line = out.split("\n").findLast((l) => l.startsWith('{"agent":'));
   if (!line) throw Object.assign(new Error(`This Loopar's own code doesn't load:\n${out.trim().slice(-800) || "it ended without a word"}`), { code: "BROKEN" });
   const reply = JSON.parse(line) as Reply<Ops[K][1]>;
@@ -155,8 +155,11 @@ export async function about(root: string): Promise<About> {
     const production = core.nodeEnv === "production";
     let names: string[] = [];
     try { names = fs.readdirSync(path.join(root, "sites"), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(root, "sites", d.name, "config.json"))).map((d) => d.name); } catch { /* none */ }
+    // Its own code doesn't load: it may be the framework's, and that is when it has to be worked on.
+    let framework = false;
+    try { framework = e.code === "BROKEN" && /\bframework\?:/.test(fs.readFileSync(path.join(root, "packages/loopar/bin/agent/contract.ts"), "utf8")); } catch { /* an older one */ }
     return {
-      contract: 0, version: json("package.json").version || "?", mode: production ? "production" : "development", locked: core.sourceLock ?? production, port: Number(core.port) || 3000, edge: null,
+      ...(framework ? { framework } : {}), contract: 0, version: json("package.json").version || "?", mode: production ? "production" : "development", locked: core.sourceLock ?? production, port: Number(core.port) || 3000, edge: null,
       sites: names.map((name) => { const c = json(`sites/${name}/config.json`); const domain = c.domain || `${name}.localhost`; return { name, domain, url: `${/(^|\.)localhost$/.test(domain) ? "http" : "https"}://${domain}`, on: c.status === "active", controlPlane: c.controlPlane === true }; }),
     };
   }

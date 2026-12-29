@@ -14,8 +14,9 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
+    "jsx": "react-jsx",
     "strict": false,
     "types": ["node", "bun"]
   },
-  "include": ["src/**/*.ts", "bin/**/*.ts", "test/**/*.ts", "bench/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "bin/**/*.ts", "test/**/*.ts", "bench/*.ts"]
 }

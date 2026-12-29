@@ -13,8 +13,9 @@ export const speaksResponses = (baseURL: unknown) => { try { return new URL(Stri
 
 /** The conversation as this API takes it. What it answered before goes back as it came. */
 export function toInput(messages: any[]) {
-  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const input = messages.filter((m) => m.role !== "system").flatMap((m): any[] => {
+  return messages.flatMap((m): any[] => {
+    // Not as `instructions`: its newest models put those after the conversation, out of their cache.
+    if (m.role === "system") return [{ role: "developer", content: m.content }];
     if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: String(m.content ?? "") }];
     if (m.items) return m.items;
     return [
@@ -22,7 +23,6 @@ export function toInput(messages: any[]) {
       ...(m.tool_calls ?? []).map((c: any) => ({ type: "function_call", call_id: c.id, name: c.function.name, arguments: c.function.arguments })),
     ];
   });
-  return { instructions: system, input };
 }
 
 export async function readResponses({ model, apiKey, baseURL, params = {} }: Record<string, any>, { messages, tools, signal, onText, onUsage }: ChatTurn) {
@@ -31,7 +31,7 @@ export async function readResponses({ model, apiKey, baseURL, params = {} }: Rec
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), SILENCE); };
   const client = new OpenAI({ apiKey, baseURL, timeout: SILENCE, maxRetries: 1 });
   const ask = (sealed: boolean) => client.responses.create({
-    model, ...toInput(messages), store: false, ...(sealed ? { include: ["reasoning.encrypted_content"] } : {}), ...params,
+    model, input: toInput(messages), store: false, ...(sealed ? { include: ["reasoning.encrypted_content"] } : {}), ...params,
     // strict would need every property to be required.
     ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", ...t.function, strict: false })) } : {}), stream: true,
   } as OpenAI.Responses.ResponseCreateParamsStreaming, { signal: AbortSignal.any([silence.signal, ...(signal ? [signal] : [])]) });
