@@ -7,8 +7,7 @@ permissions:
   contents: read
 jobs:
   build:
-    # A Mac, to sign the programs for Mac.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -22,12 +21,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: dist, path: dist, if-no-files-found: error }
 
-  # Installed as anybody would, on each system, before it is published.
+  # Installed as anybody would, before it is published.
   try:
     needs: build
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -52,3 +51,24 @@ jobs:
         with: { name: dist, path: dist }
       - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Loopar Studio ${GITHUB_REF_NAME#v}" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }
+
+  # GitHub's Macs may take long, or never come: they try it too, but nothing waits for them.
+  try-mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
+      - uses: actions/download-artifact@v8
+        with: { name: dist, path: dist }
+      - run: |
+          bun -e 'Bun.serve({ port: 8099, fetch: (r) => new Response(Bun.file("dist" + new URL(r.url).pathname)) })' &
+          sleep 2
+          LOOPAR_DOWNLOAD=http://127.0.0.1:8099 sh dist/install.sh
+          test "$(~/.loopar/bin/loopar --version)" = "$(cat dist/version.txt)"
+          ~/.loopar/bin/loopar list

@@ -2,8 +2,7 @@
 /**
  * `bun run release` — what is published of a version, in dist/: the program
  * for each system, packed, with its sums, its number and install.sh.
- * .github/workflows/release.yml makes it for each tag, on a Mac: only there
- * are the programs for Mac signed.
+ * .github/workflows/release.yml makes it for each tag. Any system makes them all.
  */
 import fs from "node:fs";
 import path from "node:path";

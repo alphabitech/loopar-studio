@@ -75,4 +75,4 @@ After a change, `bun run build` again; the one that is open keeps the old one un
 git tag v1.0.1 && git push origin master v1.0.1
 ```
 
-`.github/workflows/release.yml` makes the program for each system, installs it on each one as anybody would, and only then publishes it. `bun run release` makes the same files here, in `dist/`.
+`.github/workflows/release.yml` makes the program for each system, installs it on Linux as anybody would, and only then publishes it; the Macs try it apart (`try-mac`), because GitHub has few of them. `bun run release` makes the same files here, in `dist/`.
