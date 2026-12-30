@@ -8,9 +8,9 @@ import path from "node:path";
 export async function pretend(name: string) {
   const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `studio-${name}-`)));
   process.env.LOOPAR_HOME = path.join(ROOT, "home");
-  const { writeConfig } = await import("../src/engine/settings.ts");
-  const sessions = await import("../src/engine/session.ts");
-  const { work } = await import("../src/engine/run.ts");
+  const { writeConfig } = await import("../studio/engine/settings.ts");
+  const sessions = await import("../studio/engine/session.ts");
+  const { work } = await import("../studio/engine/run.ts");
 
   const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(ROOT, file)), { recursive: true }); fs.writeFileSync(path.join(ROOT, file), text); };
   /** Its answers, by op, as the code of an object where `a` is what it is given. It notes what it is asked. */

@@ -1,17 +1,28 @@
-# Loopar Studio
+# The command `loopar`, and Loopar Studio
 
 Read README.md first: what it does and how it is made.
 
-- It is not part of Loopar. Never import from a Loopar: ask it through `src/loopar/contract.ts`. If an op is missing, it is added in Loopar first (`packages/loopar/bin/agent.ts`), and the contract only grows.
-- `src/engine` imports nothing of the screen (`src/ui`, `src/window`, `src/*.ts`); a test checks both rules.
-- Nothing is written in an app without the user's approval, and never outside `apps/<app>`, or what `src/engine/files.ts` opens of the framework when an extension asks for it.
+- Two things: `manager/`, the command that looks after the Loopars of a machine, stable; and `studio/`, its plugin, experimental. The manager works without the plugin, imports nothing of it nor any package, and is brought as it is, without building. Studio may use the manager's.
+- The manager looks after; Studio makes and changes. What is only for keeping a Loopar alive goes in the manager, and what needs an AI in Studio.
+- A Loopar keeps its own supervisor: nothing here has to run for them to run.
+- The screen looks as each Loopar's own terminal (`packages/tui` there): the column of blocks, the head with its buttons, the boxes. `Enter` goes from one to the other, so what changes in one changes in the other (`manager/ui/buttons.ts`).
+- A Loopar works whole without this command, and its own terminal shows all of it, the machine too: here goes only what is seen by looking at several (`manager/src/machine.ts`).
+- Nothing leaves the screen: a command that asks something is asked in its panel, through its `Face`.
+- A key of the screen (`manager/src/screen.ts`) has its command (`manager/loopar.ts`), and what takes long is that command, told in its place (`manager/src/jobs.ts`). `manager/ui/frame.ts` only draws: a new thing on the screen goes in its test, that tries every size.
+- What `loopar repair` can tell by itself is in `manager/src/diagnose.ts`: a kind of fall that is seen twice gets its line there, with its test, before leaving it to the assistant.
+- What tells and asks as it goes (`repair`, the assistant) does it through a `Face` (`manager/src/face.ts`), and doesn't know if it is the screen or a terminal. Studio's does it in lines of JSON: its `studio/repair.ts` prints nothing else.
+- It has to work over SSH and in a small terminal, and without a terminal it tells the same and asks nothing.
+- `install.sh` runs in the sh of a Mac, and its `BUN` is that of `package.json`.
+- They are not part of Loopar. Never import from a Loopar: ask it through `studio/loopar/contract.ts`. If an op is missing, it is added in Loopar first (`packages/loopar/bin/agent.ts`), and the contract only grows.
+- `studio/engine` imports nothing of the screen (`studio/window`, `studio/*.ts`, `manager/ui`); a test checks these rules.
+- Nothing is written in an app without the user's approval, and never outside `apps/<app>`, or what `studio/engine/files.ts` opens of the framework when an extension asks for it.
 - The key is never shown, logged nor sent anywhere but its provider.
-- What both faces do is in `src/engine`; the terminal and the window only show it and ask for it.
-- The window answers only to its own page: every new thing it is asked goes in `GET` or `POST` of `src/window/server.ts`, with its Loopar through `rootOf` and its app through `appOf`. A `GET` changes nothing.
-- What one piece of work is told of the ones before, and of what is open in front, is in `src/engine/talk.ts`.
-- Looking at a page is `src/engine/site.ts`. What it gives to the model never has a record of the desk: a new thing that is told of a page goes through that.
-- Each step says what it was (`did`, in `src/engine/session.ts`): it is what is told of the work in a line, once it is done.
-- A conversation with the model goes on from its own messages (`src/engine/kept.ts`), and what was sent is never rewritten: a different word near the start, or a tool more, and the provider's cache is lost. What changes from one time to the next (what is open, what happened since) goes at the end, as a message.
+- What is done is in `studio/engine`; the window and `studio/repair.ts` only show it and ask for it. In production no code is written: `explain`, in `studio/engine/tasks.ts`.
+- The window answers only to its own page: every new thing it is asked goes in `GET` or `POST` of `studio/window/server.ts`, with its Loopar through `rootOf` and its app through `appOf`. A `GET` changes nothing.
+- What one piece of work is told of the ones before, and of what is open in front, is in `studio/engine/talk.ts`.
+- Looking at a page is `studio/engine/site.ts`. What it gives to the model never has a record of the desk: a new thing that is told of a page goes through that.
+- Each step says what it was (`did`, in `studio/engine/session.ts`): it is what is told of the work in a line, once it is done.
+- A conversation with the model goes on from its own messages (`studio/engine/kept.ts`), and what was sent is never rewritten: a different word near the start, or a tool more, and the provider's cache is lost. What changes from one time to the next (what is open, what happened since) goes at the end, as a message.
 - An extension is only text: nothing of it is run.
 - In the page, purple is for what waits for you, and only that.
 - TypeScript that Bun runs as it is: `import type`, relative imports with their extension, `declare` for class fields, no enums. English in the code and the texts.

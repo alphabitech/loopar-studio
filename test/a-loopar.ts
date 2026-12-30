@@ -5,7 +5,7 @@
  */
 import { test as all } from "node:test";
 import path from "node:path";
-import { isLoopar } from "../src/loopar/instances.ts";
+import { isLoopar } from "../studio/loopar/instances.ts";
 
 const dir = path.resolve(process.env.LOOPAR_DIR || path.join(import.meta.dirname, "../../loopar"));
 export const LOOPAR = isLoopar(dir) ? dir : null;

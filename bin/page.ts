@@ -1,4 +1,4 @@
-/** The window's page as files to serve: its code, its styles, its letters and the editor's workers (src/window/page). */
+/** The window's page as files to serve: its code, its styles, its letters and the editor's workers (studio/window/page). */
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
@@ -18,16 +18,16 @@ export async function buildPage(minify = true): Promise<Page> {
     return made.outputs;
   };
   const outputs = [
-    ...await make([path.join(root, "src/window/page/main.tsx")], "app.[ext]", true),
+    ...await make([path.join(root, "studio/window/page/main.tsx")], "app.[ext]", true),
     ...await make([path.join(monaco, "editor/editor.worker.js")], "worker-editor.[ext]", false),
     ...await make([path.join(monaco, "languages/features/typescript/ts.worker.js")], "worker-ts.[ext]", false),
   ];
-  const page: Page = { "/": { type: TYPES[".html"]!, body: await Bun.file(path.join(root, "src/window/page/index.html")).bytes() } };
+  const page: Page = { "/": { type: TYPES[".html"]!, body: await Bun.file(path.join(root, "studio/window/page/index.html")).bytes() } };
   for (const o of outputs) page[`/${o.path.replace(/^\.?\//, "")}`] = { type: TYPES[path.extname(o.path)] ?? "application/octet-stream", body: new Uint8Array(await o.arrayBuffer()) };
   return page;
 }
 
-/** All of it in one file, for the program to carry (src/window/assets.ts reads it). */
+/** All of it in one file, for the program to carry (studio/window/assets.ts reads it). */
 export async function pack(file: string) {
   const page = await buildPage(), index: Record<string, [type: string, from: number, length: number]> = {}, parts: Uint8Array[] = [];
   let at = 0;

@@ -8,9 +8,8 @@ import { withLoopar } from "./a-loopar.ts";
 
 const TMP = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "studio-apart-"));
 process.env.LOOPAR_HOME = path.join(TMP, "home");
-const { isLoopar, noteInstance, forgetInstance, readInstances } = await import("../src/loopar/instances.ts");
-const { about, call, serverStatus } = await import("../src/engine/loopar.ts");
-const { mergeLogs } = await import("../src/loopars.ts");
+const { isLoopar, noteInstance, forgetInstance, readInstances } = await import("../studio/loopar/instances.ts");
+const { about, call, serverStatus } = await import("../studio/engine/loopar.ts");
 const ROOT = process.cwd();
 const HERE = path.join(import.meta.dirname, "..");
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -32,10 +31,13 @@ function reached(from: string) {
 }
 
 test("nothing of a Loopar is loaded, and the work knows nothing of the screen", () => {
-  const all = reached("src/index.ts");
+  const all = reached("studio/index.ts");
   assert.deepEqual(all.files.filter((f) => f.startsWith("..")), []);
   assert.deepEqual(all.packages, ["openai"]);
-  assert.deepEqual(reached("src/engine/run.ts").files.filter((f) => !/^src\/(engine|lib|loopar)\//.test(f)), []);
+  assert.deepEqual(reached("studio/engine/run.ts").files.filter((f) => !/^(studio\/(engine|lib|loopar)|manager\/src)\//.test(f)), []);
+  // The manager needs nothing: it is brought as it is, and Studio may not be there.
+  const manager = reached("manager/loopar.ts");
+  assert.deepEqual([manager.files.filter((f) => !f.startsWith("manager/")), manager.packages], [[], []]);
 });
 
 const old = (name: string, more: Record<string, unknown> = {}) => {
@@ -77,9 +79,4 @@ withLoopar("a real one says what it is, and what it doesn't know how to do", asy
   assert.ok(me.contract >= 1);
   assert.equal(me.version, JSON.parse(fs.readFileSync("package.json", "utf8")).version);
   await assert.rejects(call(ROOT, "nonsense" as any, {} as any), { code: "OLD" });
-});
-
-test("both logs in the order things happened, each detail after its line", () => {
-  const at = (s: number) => `2026-12-27 10:00:0${s}.000: `;
-  assert.deepEqual(mergeLogs([`${at(1)}start`, `${at(3)}end`], [`${at(2)}Error: x`, "    at y"]).map((l) => [l.text, l.err]), [["start", false], ["Error: x", true], ["    at y", true], ["end", false]]);
 });

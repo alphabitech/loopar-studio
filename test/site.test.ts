@@ -2,10 +2,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { look, pathOf } from "../src/engine/site.ts";
-import { activityOf } from "../src/window/page/activity.ts";
-import { groupsOf, shortOf } from "../src/window/page/tabs.tsx";
-import { fileOf } from "../src/window/page/words.tsx";
+import { look, pathOf } from "../studio/engine/site.ts";
+import { activityOf } from "../studio/lib/activity.ts";
+import { groupsOf, shortOf } from "../studio/window/page/tabs.tsx";
+import { fileOf } from "../studio/window/page/words.tsx";
 import { pretend } from "./pretended.ts";
 
 const BROWSER = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"].some((b) => Bun.which(b)) || process.platform === "darwin";
@@ -52,7 +52,7 @@ test.if(BROWSER)("what is written is looked at in its page: what fails since the
   p.put("apps/shop/installer.json", "{}"); p.put(FILE, "export const a = 1;\n");
   process.chdir(p.ROOT);
   try {
-    const { approved, correcting } = await import("../src/engine/flow.ts");
+    const { approved, correcting } = await import("../studio/engine/flow.ts");
     const change = (to: string) => { p.it.says = [p.uses("edit_file", { path: FILE, old_text: "a = ", new_text: `a = ${to} + ` }), p.uses("propose", { explanation: "x", summary: "x", see: "/desk/Order/list" })]; return p.run("change", "shop", "x"); };
     broken = true;
     const same = await change("1"), next = approved(same)!;

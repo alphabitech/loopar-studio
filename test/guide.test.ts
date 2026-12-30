@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Guide, topicOf, topicsFor } from "../src/engine/guide.ts";
-import { Draft } from "../src/engine/files.ts";
+import { Guide, topicOf, topicsFor } from "../studio/engine/guide.ts";
+import { Draft } from "../studio/engine/files.ts";
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "studio-guide-"));
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));

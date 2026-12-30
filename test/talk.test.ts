@@ -7,9 +7,9 @@ import { pretend } from "./pretended.ts";
 
 const P = await pretend("talk");
 const { ROOT, put, it, uses, run, sessions } = P;
-const { lighten } = await import("../src/engine/kept.ts");
-const { knew } = await import("../src/engine/talk.ts");
-const { approved, reply } = await import("../src/engine/flow.ts");
+const { lighten } = await import("../studio/engine/kept.ts");
+const { knew } = await import("../studio/engine/talk.ts");
+const { approved, reply } = await import("../studio/engine/flow.ts");
 // A piece of work runs in the folder of its Loopar: what it reads is from there.
 const cwd = process.cwd();
 process.chdir(ROOT);
@@ -91,7 +91,7 @@ test("what was stopped halfway is gone on with, its draft too; with another mode
   const s = sessions.create(ROOT, { app: n.app, task: n.task, text: n.text, ...n.more });
   s.pid = process.pid;
   it.says = [uses("edit_file", { path: A, old_text: "line4 = 4;", new_text: "line4 = 40;" }), { tool_calls: [0, 1].map((index) => ({ index, id: `s${index}`, type: "function", function: { name: "search_code", arguments: "{\"text\":\"line4\"}" } })) }];
-  const { work } = await import("../src/engine/run.ts");
+  const { work } = await import("../studio/engine/run.ts");
   const push = it.heard.push; it.heard = []; let turns = 0;
   it.heard.push = (x: any) => { if (++turns === 3) stop.abort(new Error("stopped")); return push.call(it.heard, x); };
   await work(ROOT, s, stop.signal);
@@ -101,7 +101,7 @@ test("what was stopped halfway is gone on with, its draft too; with another mode
   assert.match(it.heard[0].messages.at(-2).content, /The user stopped you[\s\S]*You had edited apps\/shop\/modules\/a\.ts, and it isn't proposed yet/);
   assert.match(on.changes![0]!.after, /line4 = 40;/);
 
-  const { readConfig, writeConfig } = await import("../src/engine/settings.ts"), config = readConfig();
+  const { readConfig, writeConfig } = await import("../studio/engine/settings.ts"), config = readConfig();
   writeConfig({ ...config, other: { ...config.other!, model: "another" } });
   it.says = [{ content: "Yes." }];
   const other = await go(reply(on, "Is it done?"));

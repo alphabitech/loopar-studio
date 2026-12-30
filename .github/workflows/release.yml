@@ -28,18 +28,20 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &try
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version: 1.5.0 }
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist }
+      # Without a Bun in the machine, and from a repository: this commit.
       - run: |
-          bun -e 'Bun.serve({ port: 8099, fetch: (r) => new Response(Bun.file("dist" + new URL(r.url).pathname)) })' &
-          sleep 2
-          LOOPAR_DOWNLOAD=http://127.0.0.1:8099 sh dist/install.sh
+          (cd dist && python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          git clone --quiet --bare . "$RUNNER_TEMP/it.git"
+          LOOPAR_MANAGER="file://$RUNNER_TEMP/it.git" sh < dist/install.sh
           test "$(~/.loopar/bin/loopar --version)" = "$(cat dist/version.txt)"
           ~/.loopar/bin/loopar list
+          mkdir -p ~/.loopar/plugins/studio && touch ~/.loopar/plugins/studio/index.js
+          LOOPAR_DOWNLOAD=http://127.0.0.1:8099 ~/.loopar/bin/loopar studio upgrade
+          test "$(~/.loopar/bin/loopar studio --version)" = "$(cat dist/version.txt)"
 
   publish:
     needs: try
@@ -49,7 +51,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist }
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Loopar Studio ${GITHUB_REF_NAME#v}" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "loopar ${GITHUB_REF_NAME#v}" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }
 
   # GitHub's Macs may take long, or never come: they try it too, but nothing waits for them.
@@ -60,15 +62,4 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version: 1.5.0 }
-      - uses: actions/download-artifact@v8
-        with: { name: dist, path: dist }
-      - run: |
-          bun -e 'Bun.serve({ port: 8099, fetch: (r) => new Response(Bun.file("dist" + new URL(r.url).pathname)) })' &
-          sleep 2
-          LOOPAR_DOWNLOAD=http://127.0.0.1:8099 sh dist/install.sh
-          test "$(~/.loopar/bin/loopar --version)" = "$(cat dist/version.txt)"
-          ~/.loopar/bin/loopar list
+    steps: *try

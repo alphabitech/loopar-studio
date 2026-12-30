@@ -14,13 +14,13 @@ const REMOTE = fs.mkdtempSync(path.join(os.tmpdir(), "studio-remote-"));
 process.env.LOOPAR_HOME = HOME;
 process.env.LOOPAR_SOURCE_LOCK = "0";
 
-const { Draft, applyChanges, lastUndo, undo, writable } = await import("../src/engine/files.ts");
-const { chosen, costOf, noteSpend, readConfig, spentThisMonth, writeConfig } = await import("../src/engine/settings.ts");
-const { appInfo, changedFiles, commit, nextVersion, push, secretsIn, setVersion, versionState } = await import("../src/engine/git.ts");
-const { onlyNew } = await import("../src/engine/only-new.ts");
-const sessions = await import("../src/engine/session.ts");
-const { errorLines, recent } = await import("../src/engine/tasks.ts");
-const { work } = await import("../src/engine/run.ts");
+const { Draft, applyChanges, lastUndo, undo, writable } = await import("../studio/engine/files.ts");
+const { chosen, costOf, noteSpend, readConfig, spentThisMonth, writeConfig } = await import("../studio/engine/settings.ts");
+const { appInfo, changedFiles, commit, nextVersion, push, secretsIn, setVersion, versionState } = await import("../studio/engine/git.ts");
+const { onlyNew } = await import("../studio/engine/only-new.ts");
+const sessions = await import("../studio/engine/session.ts");
+const { errorLines, recent } = await import("../studio/engine/tasks.ts");
+const { work } = await import("../studio/engine/run.ts");
 const ROOT = process.cwd();
 
 const git = (...args: string[]) => execFileSync("git", args, { cwd: DIR, encoding: "utf8" });

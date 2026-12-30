@@ -7,10 +7,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { APP, appPath } from "../src/window/app.ts";
+import { APP, appPath } from "../studio/window/app.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const from = path.join(import.meta.dirname, "../app");
+const from = path.join(import.meta.dirname, "../studio/app");
 const run = (command: string, args: string[]) => { const r = Bun.spawnSync([command, ...args], { stdout: "pipe", stderr: "pipe" }); return { ok: r.exitCode === 0, says: `${r.stdout}${r.stderr}`.trim() }; };
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 

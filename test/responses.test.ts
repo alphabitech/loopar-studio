@@ -2,8 +2,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
-import { readResponses, speaksResponses } from "../src/lib/read-responses.ts";
-import { costOf, PRESETS } from "../src/engine/settings.ts";
+import { readResponses, speaksResponses } from "../studio/lib/read-responses.ts";
+import { costOf, PRESETS } from "../studio/engine/settings.ts";
 
 let asked: any[] = [], answers: ((body: any) => Response)[] = [];
 const server = Bun.serve({ port: 0, async fetch(req) { const body = await req.json(); asked.push({ path: new URL(req.url).pathname, ...body as any }); return answers.shift()!(body); } });

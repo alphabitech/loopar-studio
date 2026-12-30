@@ -5,7 +5,7 @@ import { pretend } from "./pretended.ts";
 
 const P = await pretend("lacks");
 const { ROOT, put, it, uses, run, askedOf, sessions } = P;
-const { lastUndo, undo } = await import("../src/engine/files.ts");
+const { lastUndo, undo } = await import("../studio/engine/files.ts");
 after(P.close);
 
 const view = { summary: "Suppliers for the gym.", next: "Refuse one without a phone", app: "gym", apps: [], modules: [], entities: [{ name: "Supplier", new: true, purpose: "Who sells to it", fields: ["phone"] }], pages: [] };

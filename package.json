@@ -1,17 +1,18 @@
 {
   "name": "loopar-studio",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Works on the apps of every Loopar of this machine with an AI model of yours, and looks after the Loopars themselves.",
+  "description": "The command `loopar`: installs and looks after the Loopars of a machine. With Loopar Studio, its plugin to make and change apps with an AI model of yours.",
   "license": "MIT",
   "homepage": "https://loopar.build",
   "repository": "github:alphabitech/loopar-studio",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "bun": ">=1.5.0"
   },
   "scripts": {
-    "start": "bun src/index.ts",
+    "start": "bun manager/loopar.ts",
     "build": "bun bin/install.ts",
     "check": "bun check --no-script -p tsconfig.json && bun lint --no-script --quiet",
     "test": "bun test ./test --timeout 120000",

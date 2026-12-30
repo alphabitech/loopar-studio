@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { startPreview } from "../src/window/preview.ts";
+import { startPreview } from "../studio/window/preview.ts";
 import { pretend } from "./pretended.ts";
 
 let p: Awaited<ReturnType<typeof pretend>>, at = "", cookie = "", secret = "";
@@ -14,14 +14,14 @@ beforeAll(async () => {
   p = await pretend("window");
   p.agent("");
   p.put(FILE, "export const total = 1;\n"); p.put("apps/shop/installer.json", "{}"); p.put("sites/dev/.env", "SECRET=1");
-  (await import("../src/loopar/instances.ts")).noteInstance(p.ROOT);
-  const it = (await import("../src/window/server.ts")).serve();
+  (await import("../studio/loopar/instances.ts")).noteInstance(p.ROOT);
+  const it = (await import("../studio/window/server.ts")).serve();
   at = `http://127.0.0.1:${it.port}`; secret = it.secret;
 });
 afterAll(() => p.close());
 
 test("the next time it is on the same ports, or on others when they are taken", async () => {
-  const { lastPorts, onPort } = await import("../src/window/where.ts");
+  const { lastPorts, onPort } = await import("../studio/window/where.ts");
   expect(lastPorts().page).toBe(Number(new URL(at).port));
   const again = onPort(lastPorts().page, (port) => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("") }));
   expect(again.port).not.toBe(lastPorts().page);

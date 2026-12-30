@@ -7,11 +7,11 @@ import { pretend } from "./pretended.ts";
 
 const P = await pretend("framework");
 const { ROOT, put, it, uses, run } = P;
-const { extend, extensions, remove, commands, asked } = await import("../src/engine/extensions.ts");
-const { writable, undo } = await import("../src/engine/files.ts");
-const { approved, onward, correcting } = await import("../src/engine/flow.ts");
-const { appInfo, changedFiles } = await import("../src/engine/git.ts");
-const { chosen, readConfig } = await import("../src/engine/settings.ts");
+const { extend, extensions, remove, commands, asked } = await import("../studio/engine/extensions.ts");
+const { writable, undo } = await import("../studio/engine/files.ts");
+const { approved, onward, correcting } = await import("../studio/engine/flow.ts");
+const { appInfo, changedFiles } = await import("../studio/engine/git.ts");
+const { chosen, readConfig } = await import("../studio/engine/settings.ts");
 after(P.close);
 
 const LIST = "packages/loopar/core/list.ts";

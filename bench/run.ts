@@ -17,11 +17,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { isLoopar } from "../src/loopar/instances.ts";
-import { chosen, money, readConfig, spentThisMonth } from "../src/engine/settings.ts";
-import { create, read, type Session } from "../src/engine/session.ts";
-import { work } from "../src/engine/run.ts";
-import { readSource } from "../src/lib/source-reader.ts";
+import { isLoopar } from "../studio/loopar/instances.ts";
+import { chosen, money, readConfig, spentThisMonth } from "../studio/engine/settings.ts";
+import { create, read, type Session } from "../studio/engine/session.ts";
+import { work } from "../studio/engine/run.ts";
+import { readSource } from "../studio/lib/source-reader.ts";
 import { TASKS, type BenchTask } from "./tasks.ts";
 
 const ROOT = path.resolve(process.env.LOOPAR_DIR || path.join(import.meta.dirname, "../../loopar"));
