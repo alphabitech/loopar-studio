@@ -1,6 +1,6 @@
 /** What is at the right, besides the code: the site, what it proposes, what goes up and the log. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { get, hostOf, lasting, plural, post, Refused, type Loopar, type Pushing, type Turn } from "./api.ts";
+import { get, hostOf, lasting, nameOf, plural, post, Refused, type AppInfo, type Fact, type Loopar, type Pushing, type Turn } from "./api.ts";
 import { Diff } from "./code.tsx";
 import { Icon, Splitter } from "./pieces.tsx";
 import { Kind } from "./tree.tsx";
@@ -48,7 +48,20 @@ export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want
 
 // ─── its server ──────────────────────────────────────────────────────────────
 
-export function Server({ l, onPower, onSee }: { l: Loopar; onPower: (what: string) => void; onSee: (site: string) => void }) {
+/** What it lacks to work, seen without an AI. */
+function Standing({ l, see, onRun }: { l: Loopar; see: number; onRun: (of: string, name: string) => void }) {
+  const [all, setAll] = useState<Fact[] | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const look = () => { setBusy(true); setError(""); void get<Fact[]>("standing", { root: l.path }).then(setAll, (e) => setError(e.message)).finally(() => setBusy(false)); };
+  useEffect(() => { setAll(null); }, [l.path]);
+  useEffect(() => { if (see) look(); }, [see, l.path]);
+  const wrong = all?.filter((f) => f.ok === false).length ?? 0;
+  return <><h4>The project</h4>
+    {all && <ul className="facts">{[...all].sort((a, b) => Number(a.ok !== false) - Number(b.ok !== false)).map((f) => <li key={`${f.of} ${f.name}`} className={f.ok === false ? "bad" : f.ok ? "good" : ""}><b>{f.name}</b><span>{f.say}{f.command && <em>{f.command}{f.in ? ` in ${f.in}` : ""}</em>}</span>{f.command && <button className="link" disabled={busy} onClick={() => onRun(f.of, f.name)}>Run it</button>}</li>)}</ul>}
+    {error && <p className="bad">{error}</p>}
+    <div className="acts"><button disabled={busy} onClick={look}>{busy ? "Looking" : all ? "Look again" : "See its state"}</button>{all && !busy && <small>{wrong ? `${plural(wrong, "thing")} to put right` : "Nothing is missing"}</small>}</div></>;
+}
+
+export function Server({ l, see, onRun, onPower, onSee }: { l: Loopar; /** When it was asked for from another place. */ see: number; onRun: (of: string, name: string) => void; onPower: (what: string) => void; onSee: (site: string) => void }) {
   const s = l.server, up = s?.status === "online";
   return <div className="server"><div>
     <h2><i className={`lamp ${l.busy ? "busy" : s?.status ?? "off"}`} />{l.busy ? `It is ${l.busy}` : up ? "Running" : s?.status === "errored" ? "It doesn't start" : "Stopped"}</h2>
@@ -56,6 +69,7 @@ export function Server({ l, onPower, onSee }: { l: Loopar; onPower: (what: strin
     <div className="acts">{up ? <><button disabled={!!l.busy} onClick={() => onPower("restart")}><Icon name="again" />Restart</button><button disabled={!!l.busy} onClick={() => onPower("stop")}><Icon name="stop" />Stop</button></> : <button className="yes" disabled={!!l.busy} onClick={() => onPower("start")}><Icon name="play" />Start</button>}</div>
     {[...l.clashes, l.error].filter(Boolean).map((x) => <p key={x} className="note">{x.split("\n")[0]}</p>)}
     {l.sites.length > 0 && <><h4>Sites</h4><ul className="sites">{l.sites.map((x) => <li key={x.name}><i className={`lamp ${x.on && up ? "online" : "off"}`} />{x.on && up ? <button title="See it here" onClick={() => onSee(x.name)}>{x.name}</button> : <span>{x.name}</span>}{x.on ? <a href={x.url} target="_blank" rel="noreferrer" title="Open it in the browser">{hostOf(x)}<Icon name="out" /></a> : <small>off</small>}</li>)}</ul></>}
+    <Standing l={l} see={see} onRun={onRun} />
   </div></div>;
 }
 
@@ -74,13 +88,19 @@ export function Proposal({ root, turn, file, onFile }: { root: string; turn: Tur
 
 // ─── what goes up ────────────────────────────────────────────────────────────
 
-export function Push({ root, app, stamp, hasModel, onDone, onError }: { root: string; app: string; stamp: number; hasModel: boolean; onDone: () => void; onError: (e: unknown) => void }) {
+const THINKING = "Writing the message";
+
+/** What was being written for each, while another is looked at. */
+const written = new Map<string, string>();
+
+export function Push({ root, app, repos, onRepo, stamp, hasModel, onDone, onError }: { root: string; app: string; /** All there are: each has its own commits. */ repos: AppInfo[]; onRepo: (app: string) => void; stamp: number; hasModel: boolean; onDone: () => void; onError: (e: unknown) => void }) {
   const [q, setQ] = useState<Pushing | null>(null);
   const [error, setError] = useState("");
   const [on, setOn] = useState(new Set<string>());
   const [file, setFile] = useState("");
   const [diff, setDiff] = useState<{ path: string; before: string | null; after: string } | null>(null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => written.get(`${root} ${app}`) ?? "");
+  useEffect(() => { written.set(`${root} ${app}`, message); }, [message]);
   const sent = useRef(false);
   const [bump, setBump] = useState<Pushing["bump"]>("none");
   const [busy, setBusy] = useState("");
@@ -94,8 +114,10 @@ export function Push({ root, app, stamp, hasModel, onDone, onError }: { root: st
   }, [root, app]);
   useEffect(read, [read, stamp]);
   useEffect(() => { setDiff(null); if (file) void get<typeof diff>("diff", { root, app, path: file }).then(setDiff, () => setDiff(null)); }, [file, root, app, q]);
-  if (error) return <div className="nothing"><p>{error}</p></div>;
-  if (!q) return <div className="nothing"><p>Seeing what changed</p></div>;
+  // Those that have something and, at the end, the others.
+  const has = repos.filter((r) => r.changed || r.ahead || r.name === app), rest = repos.filter((r) => !has.includes(r));
+  const list = repos.length > 1 && <div className="repos"><ul aria-label="Repositories">{has.map((r) => <li key={r.name}><button aria-current={r.name === app} onClick={() => onRepo(r.name)}><span>{nameOf(r.name)}</span><small>{r.branch ?? "at a version"}</small>{r.ahead > 0 && <small title={`${plural(r.ahead, "commit")} not pushed`}><Icon name="up" />{r.ahead}</small>}{r.changed > 0 && <em>{r.changed}</em>}</button></li>)}</ul>{rest.length > 0 && <select aria-label="Another repository" value="" onChange={(e) => onRepo(e.target.value)}><option value="">{rest.length} more without changes</option>{rest.map((r) => <option key={r.name} value={r.name}>{nameOf(r.name)}</option>)}</select>}</div>;
+  if (error || !q) return <div className="side"><nav className="files push">{list}<p className="empty">{error || "Seeing what changed"}</p></nav><Splitter name="list" label="Width of the list" /><section /></div>;
   const chosen = q.files.filter((f) => on.has(f.path)).map((f) => f.path);
   const send = async (only: boolean, anyway = false) => {
     setBusy(only ? "Committing" : "Pushing"); setSecrets("");
@@ -103,18 +125,19 @@ export function Push({ root, app, stamp, hasModel, onDone, onError }: { root: st
     catch (e) { if (e instanceof Refused && e.code === "SECRETS") setSecrets(`${only ? "c" : "p"}${e.message}`); else onError(e); }
     setBusy("");
   };
-  const suggest = async () => { setBusy("Thinking of a message"); try { setMessage((await post<{ message: string }>("message", { root, app, files: chosen })).message); } catch (e) { onError(e); } setBusy(""); };
+  const thinking = busy === THINKING, suggest = async () => { setBusy(THINKING); try { setMessage((await post<{ message: string }>("message", { root, app, files: chosen })).message); } catch (e) { onError(e); } setBusy(""); };
   const flip = (p: string) => setOn((s) => { const n = new Set(s); if (!n.delete(p)) n.add(p); return n; });
   const next = bump !== "none" ? q.versions[bump] : null;
   return <div className="side">
     <nav className="files push" aria-label="What changed">
+      {list}
       {done && <div className={`told ${done.error ? "bad" : "good"}`}>{done.done.map((d, i) => <p key={i}>{d}</p>)}{done.error && <p>{done.error}</p>}</div>}
       {q.files.length ? <ul>{q.files.map((f) => <li key={f.path} className="ticked"><input type="checkbox" aria-label={`Include ${f.path}`} checked={on.has(f.path)} onChange={() => flip(f.path)} /><button className={f.path === file ? "on" : ""} title={f.path} onClick={() => setFile(f.path)}><Kind path={f.path} /><span>{f.path.split("/").at(-1)}</span>{f.untracked && <small>new</small>}<ins>+{f.added}</ins>{f.removed > 0 && <del>−{f.removed}</del>}</button></li>)}</ul>
         : <p className="empty">Nothing changed since the last commit.{q.ahead ? ` ${plural(q.ahead, "commit")} not pushed yet.` : ""}</p>}
       <form onSubmit={(e) => { e.preventDefault(); void send(false); }}>
         {q.files.length > 0 && <>
-          <textarea aria-label="Message of the commit" placeholder="What changes, in a line" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
-          {hasModel && <button type="button" className="link" disabled={!!busy || !chosen.length} onClick={() => void suggest()}>Suggest one with AI</button>}
+          <div className="message"><textarea aria-label="Message of the commit" placeholder="What changes, in a line" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+            <button type="button" className={thinking ? "thinking" : ""} aria-label="Write it with AI" title={!hasModel ? "To write it with AI, choose a model first" : !chosen.length ? "Choose at least one file" : thinking ? "Writing it" : "Write it with AI, from the files that are chosen"} disabled={!hasModel || !!busy || !chosen.length} onClick={() => void suggest()}><Icon name="spark" /></button></div>
           {q.versions.patch && <label className="version">Version<select value={bump} onChange={(e) => setBump(e.target.value as "none")}><option value="none">{q.version.current}, as it is</option><option value="patch">{q.versions.patch}</option><option value="minor">{q.versions.minor}</option></select></label>}
           {q.version.entities && bump === "none" && q.version.current === q.version.committed && <p className="note">An entity changed: sites only take it with a new version.</p>}
         </>}

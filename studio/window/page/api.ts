@@ -1,23 +1,25 @@
 /** Asking the window's server, and what it answers (../server.ts). */
 import type { ChangedFile, VersionState, Who, AppInfo } from "../../engine/git.ts";
-import type { Found, Hit } from "../../engine/browse.ts";
+import type { Found, Hit, Listed } from "../../engine/browse.ts";
+import type { Fact } from "../../engine/state.ts";
+import type { Gone } from "../../engine/trash.ts";
 import type { FileDiff } from "../../engine/files.ts";
 import type { Finding, Session } from "../../engine/session.ts";
 import type { Use } from "../../engine/talk.ts";
 import type { CodeTypes, CheckResult, Site } from "../../loopar/contract.ts";
 
-export type { Use, AppInfo, Found, Hit, CheckResult, ChangedFile, CodeTypes, FileDiff, Finding, Site };
+export type { Use, AppInfo, Fact, Found, Gone, Hit, Listed, CheckResult, ChangedFile, CodeTypes, FileDiff, Finding, Site };
 export type Turn = Omit<Session, "changes" | "given"> & { waits: boolean; corrects: boolean; to: string | null; dir: string | null };
 export interface Brief { id: string; app: string; apps: string[]; /** The files it knew, and the most it did with each. */ files: Record<string, Use>; task: string; title: string; status: Session["status"]; at: number; summary: string; waits: boolean; applied: boolean; failed: number }
 export interface Loopar {
   path: string; name: string; folder: string; gone: boolean; error: string; busy: string; version: string; mode: "development" | "production" | null; locked: boolean; port: number | null; sites: Site[];
-  server: { status: string; since: number | null; crashes: number; cpu: number | null; rss: number } | null; behind: number; framework: boolean; clashes: string[]; /** It is the folder of Studio itself. */ studio: boolean;
+  server: { status: string; since: number | null; crashes: number; cpu: number | null; rss: number } | null; behind: number; /** Why the framework isn't changed in it, or "". */ coreShut: string; clashes: string[]; /** It is the folder of Studio itself. */ studio: boolean;
 }
 /** Its name, what it does, and if it is of working on Loopar itself. */
 export type Command = [string, string, boolean?];
 export interface State { version: string; loopars: Loopar[]; preview: number; model: { label: string; framework: string } | null; spent: number; monthly: number; commands: Command[]; extensions: string[]; machine: Turn | null }
 export interface Pushing { files: (ChangedFile & { on: boolean })[]; version: VersionState; bump: "none" | "patch" | "minor"; remote: string; ahead: number; behind: number; who: Who; secrets: string[]; versions: { patch: string | null; minor: string | null }; message: string }
-export interface ModelConfig { use: string; monthly: number; framework?: string; other?: { label: string; model: string; baseURL: string; price: { input: number; output: number } }; has: string[]; presets: { id: string; label: string; provider: string; key: string; price: { input: number; output: number } }[]; opensFramework: boolean }
+export interface ModelConfig { use: string; monthly: number; framework?: string; other?: { label: string; model: string; baseURL: string; price: { input: number; output: number } }; has: string[]; presets: { id: string; label: string; provider: string; key: string; price: { input: number; output: number } }[] }
 
 export const FRAMEWORK = "loopar";
 export const STUDIO = "@studio";
@@ -48,4 +50,4 @@ export function lasting(ms: number) {
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** With its port, when it isn't the usual one. */
 export const hostOf = (s: Site) => { try { return new URL(s.url).host; } catch { return s.domain; } };
-export const nameOf = (app: string) => (app === FRAMEWORK ? "framework" : app === STUDIO ? "Studio" : app);
+export const nameOf = (app: string) => (app === FRAMEWORK ? "the framework" : app === STUDIO ? "Studio" : app);

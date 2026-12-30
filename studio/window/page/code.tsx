@@ -1,24 +1,24 @@
-/** The files of an app, and the editor. What has errors isn't kept: they are told, and it stays here as you wrote it. */
+/** The files of a Loopar, and the editor. What has errors isn't kept: they are told, and it stays here as you wrote it. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FRAMEWORK, get, plural, post, Refused, STUDIO } from "./api.ts";
+import { get, plural, post, Refused, type AppInfo, type Listed } from "./api.ts";
 import { shell } from "./shell.ts";
 import type { Question } from "./dialogs.tsx";
 import { Icon } from "./pieces.tsx";
 import type { Issue } from "./monaco.ts";
 import { Tabs } from "./tabs.tsx";
 import { useWrap, Wrap } from "./wrap.tsx";
-import { Tree, type Marks, type Spot } from "./tree.tsx";
+import { Tree, type Spot } from "./tree.tsx";
 
 type Editor = typeof import("./monaco.ts");
 let coming: Promise<Editor> | null = null;
 let come: Editor | null = null;
 export const editor = () => (coming ??= import("./monaco.ts").then(async (m) => { await m.ready; return (come = m); }));
 
-/** What was open of an app when another was chosen, with what isn't saved of it. */
+/** What was open of a Loopar when another was chosen, with what isn't saved of it. */
 interface Left { open: Open[]; now: string; texts: Map<string, string> }
 const left = new Map<string, Left>();
-/** Without saving, in the apps that aren't looked at. */
+/** Without saving, in the Loopars that aren't looked at. */
 const unsaved = () => [...left.values()].some((l) => l.texts.size);
 
 /** The site shows what is of the page by itself; the rest is read when the server starts. */
@@ -29,9 +29,8 @@ export interface Place { file: string; line: number; /** The text there, to be s
 const name = (f: string) => f.split("/").at(-1)!;
 interface Open { path: string; hash: string | null; saved: string; why: string }
 
-export function Code({ root, app, locked, place, shown, slot, onShow, changed, stamp, up, onRestart, onFar, onLook, onAsk, onError }: { root: string; app: string; locked: boolean; place: Place | null; shown: boolean; /** Where its files are listed: under the app, in the menu. */ slot: HTMLElement | null; onShow: () => void; /** How many files changed, to look at them again. */ changed: number; /** It changes when Studio wrote something. */ stamp: number; /** Its server is running. */ up: boolean; onRestart: () => void; /** A place of another app. */ onFar: (file: string, at: Spot) => void; /** What is in front: the file, and what is selected of it. */ onLook: (look: Look | null) => void; /** Before losing something. */ onAsk: (q: Question) => void; onError: (e: unknown) => void }) {
-  const [files, setFiles] = useState<string[] | null>(null);
-  const [marks, setMarks] = useState<Marks>({});
+export function Code({ root, app, apps, live, waiting, locked, place, shown, slot, onShow, changed, stamp, up, onRestart, onPart, onNewApp, onPush, onSite, onTrash, onLook, onAsk, onError }: { root: string; /** The one what is asked is about. */ app: string; apps: AppInfo[]; live: string | null; waiting: Set<string>; /** It is in production. */ locked: boolean; place: Place | null; shown: boolean; /** Where its files are listed: under it, in the menu. */ slot: HTMLElement | null; onShow: () => void; /** How many files changed, to look at them again. */ changed: number; /** It changes when Studio wrote something. */ stamp: number; /** Its server is running. */ up: boolean; onRestart: () => void; onPart: (app: string) => void; onNewApp: () => void; onPush: (app: string) => void; onSite: (site: string) => void; onTrash: () => void; /** What is in front: the file, and what is selected of it. */ onLook: (look: Look | null) => void; /** Before losing something. */ onAsk: (q: Question) => void; onError: (e: unknown) => void }) {
+  const [listed, setListed] = useState<Listed | null>(null);
   const [open, setOpen] = useState<Open[]>([]);
   const [now, setNow] = useState("");
   const [dirty, setDirty] = useState(new Set<string>());
@@ -49,20 +48,21 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
   };
   const box = useRef<HTMLDivElement>(null), ed = useRef<any>(null), views = useRef(new Map<string, any>()), ready = useRef("");
   const cur = open.find((o) => o.path === now);
-  const base = app === FRAMEWORK || app === STUDIO ? "" : `apps/${app}/`;
 
-  const list = useCallback(() => { get<{ files: string[]; marks: Marks }>("files", { root, app }).then((r) => { setFiles(r.files); setMarks(r.marks); }, onError); }, [root, app]);
-  const listed = !!slot;
-  useEffect(() => { if (listed) list(); }, [list, stamp, listed, changed]);
-  // Where a name leads (⌘ and a click, F12): of another app or of Loopar, it is seen here, to be read.
+  const list = useCallback(() => { get<Listed>("files", { root }).then(setListed, onError); }, [root]);
+  const seen = !!slot;
+  useEffect(() => { if (seen) list(); }, [list, stamp, seen, changed]);
+  // What is made or taken away out of here, a terminal or git, is seen on coming back.
+  useEffect(() => { if (!seen) return; let at = Date.now(); const back = () => { if (Date.now() - at > 3000) { at = Date.now(); list(); } }; addEventListener("focus", back); return () => removeEventListener("focus", back); }, [seen, list]);
+  // Where a name leads (⌘ and a click, F12).
   useEffect(() => {
     if (!shown) return;
     let left = false, leave = () => {};
     void editor().then((m) => { if (!left) { const on = m.onElsewhere((f, line) => void openFile(f, line)); leave = () => on.dispose(); } });
     return () => { left = true; leave(); };
-  }, [shown, app]);
+  }, [shown]);
   // Its files are seen: the editor comes now, and not with the first of them.
-  useEffect(() => { if (listed) void editor(); }, [listed]);
+  useEffect(() => { if (seen) void editor(); }, [seen]);
 
   const mark = (file: string, on: boolean) => setDirty((s) => { if (s.has(file) === on) return s; const n = new Set(s); if (on) n.add(file); else n.delete(file); return n; });
 
@@ -71,15 +71,15 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
       const m = await editor();
       let o = openNow.current.find((x) => x.path === file);
       if (!o) {
-        const f = await get<{ path: string; content: string; hash: string; why: string }>("file", { root, app, path: file });
-        o = { path: f.path, hash: f.hash, saved: f.content, why: locked ? "This server is in production: its apps are changed where they are developed." : f.why };
+        const f = await get<{ path: string; content: string; hash: string; why: string }>("file", { root, path: file });
+        o = { path: f.path, hash: f.hash, saved: f.content, why: f.why };
         add(m, o, f.content);
       }
       setNow(o.path);
       if (line) m.paintTo(m.modelOf(o.path, o.saved), line);
       if (line) setTimeout(() => { ed.current?.revealLineInCenter(line); if (spot) ed.current?.setSelection({ startLineNumber: line, endLineNumber: line, startColumn: spot.column, endColumn: spot.column + spot.length }); else ed.current?.setPosition({ lineNumber: line, column: 1 }); ed.current?.focus(); }, 60);
     } catch (e) { onError(e); }
-  }, [root, app, locked]);
+  }, [root]);
   const openNow = useRef(open); openNow.current = open;
   function add(m: Editor, o: Open, text: string) {
     const model = m.modelOf(o.path, text);
@@ -88,9 +88,9 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
     mark(o.path, text !== o.saved);
     setOpen((all) => (all.some((x) => x.path === o.path) ? all : [...all, o]));
   }
-  // The files of another app aren't its own: they are left as they were, and found again.
+  // The files of another Loopar aren't its own: they are left as they were, and found again.
   useEffect(() => {
-    const key = `${root} ${app}`, was = left.get(key);
+    const key = root, was = left.get(key);
     left.delete(key);
     if (was) void editor().then(async (m) => {
       for (const o of was.open) { const text = was.texts.get(o.path); if (text === undefined) await openFile(o.path); else add(m, o, text); }
@@ -116,7 +116,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
       for (const o of openNow.current) {
         if (dirtyNow.current.has(o.path)) continue;
         try {
-          const f = await get<{ content: string; hash: string }>("file", { root, app, path: o.path });
+          const f = await get<{ content: string; hash: string }>("file", { root, path: o.path });
           if (f.hash === o.hash) continue;
           setOpen((all) => all.map((x) => (x.path === o.path ? { ...x, hash: f.hash, saved: f.content } : x)));
           openNow.current = openNow.current.map((x) => (x.path === o.path ? { ...x, hash: f.hash, saved: f.content } : x));
@@ -156,7 +156,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
         const text = model.getValue(), wants = m.importsOf(text);
         if (wants === had) return;
         had = wants;
-        try { const use = await m.loadTypes(root, app, cur.path, text); if (left) return; use(); ready.current = cur.path; } catch { /* an older Loopar: its syntax is checked all the same */ }
+        try { const use = await m.loadTypes(root, cur.path, text); if (left) return; use(); ready.current = cur.path; } catch { /* an older Loopar: its syntax is checked all the same */ }
       };
       void bring();
       let wait: ReturnType<typeof setTimeout>;
@@ -164,23 +164,25 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
       leave = () => { clearTimeout(wait); on.dispose(); };
     })();
     return () => { left = true; leave(); };
-  }, [now, cur?.why, root, app]);
+  }, [now, cur?.why, root]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (sure = false) => {
     const o = openNow.current.find((x) => x.path === nowRef.current);
     if (!o || o.why || !dirtyNow.current.has(o.path)) return;
+    // There, only what it is set with is changed: it may be what brings it back, or what takes it down.
+    if (locked && !sure) return onAsk({ title: `Save ${name(o.path)}`, yes: "Save it", text: "This server is in production, and it uses this. How it is now stays in the trash, to put it back.", go: () => void save(true) });
     const m = await editor(), model = m.modelOf(o.path, o.saved), content = model.getValue();
     setState("Checking");
     try {
       let wrong = await m.errorsOf(model, ready.current === o.path);
       // Before refusing: with the types of what it is now, that may be newer than those the editor has.
       if (wrong.length && ready.current === o.path) {
-        const use = await m.loadTypes(root, app, o.path, content).catch(() => null);
+        const use = await m.loadTypes(root, o.path, content).catch(() => null);
         if (use) { use(); await new Promise((r) => setTimeout(r, 60)); wrong = await m.errorsOf(model, true); }
       }
       if (wrong.length) { setIssues({ file: o.path, list: wrong, refused: `Not saved: it has ${plural(wrong.length, "error")}` }); setState(""); return; }
       setState("Saving");
-      const { hash } = await post<{ hash: string }>("save", { root, app, path: o.path, content, hash: o.hash });
+      const { hash } = await post<{ hash: string }>("save", { root, path: o.path, content, hash: o.hash });
       setOpen((all) => all.map((x) => (x.path === o.path ? { ...x, hash, saved: content } : x)));
       mark(o.path, model.getValue() !== content);
       setIssues(null);
@@ -192,7 +194,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
       setState("");
       if (e instanceof Refused && ["WRONG", "MOVED"].includes(e.code)) setIssues({ file: o.path, list: [], refused: `Not saved: ${e.message}` }); else onError(e);
     }
-  }, [root, app]);
+  }, [root, locked]);
   const nowRef = useRef(now); nowRef.current = now;
   useEffect(() => {
     if (!shown) return;
@@ -209,6 +211,13 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
     for (const f of files) mark(f, false);
     void editor().then((m) => { for (const f of files) m.monaco.editor.getModel(m.uriOf(f))?.dispose(); });
   }
+  /** Those that were open of what was moved, or taken away. */
+  function gone(path: string, to?: string) {
+    const all = openNow.current.map((o) => o.path).filter((f) => f === path || f.startsWith(`${path}/`)), front = nowRef.current;
+    if (!all.length) return;
+    close(all);
+    if (to) void (async () => { for (const f of all) await openFile(to + f.slice(path.length)); if (all.includes(front)) setNow(to + front.slice(path.length)); else setNow(front); })();
+  }
   /** One is closed; several, or what isn't saved, is asked first. */
   function closing(files: string[]) {
     const lose = files.filter((f) => dirty.has(f)).map(name), all = files.length === open.length;
@@ -224,7 +233,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
   /** As it is on disk: what was written here goes. */
   async function reload(file: string) {
     try {
-      const m = await editor(), f = await get<{ content: string; hash: string }>("file", { root, app, path: file });
+      const m = await editor(), f = await get<{ content: string; hash: string }>("file", { root, path: file });
       openNow.current = openNow.current.map((x) => (x.path === file ? { ...x, hash: f.hash, saved: f.content } : x));
       setOpen(openNow.current);
       m.modelOf(file, f.content).setValue(f.content);
@@ -248,7 +257,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
   useEffect(() => { ed.current?.updateOptions({ wordWrap: wraps ? "on" : "off" }); }, [wraps]);
 
   return <div className="code">
-    {slot && createPortal(<Tree root={root} app={app} files={files} marks={marks} base={base} current={now} dirty={dirty} onOpen={(f, at) => { if (at && !files?.includes(f)) { onFar(f, at); return; } onShow(); void openFile(f, at?.line, at); }} />, slot)}
+    {slot && createPortal(<Tree root={root} listed={listed} current={now} dirty={dirty} front={app} apps={apps} live={live} waiting={waiting} onOpen={(f, at) => { onShow(); void openFile(f, at?.line, at); }} onPart={onPart} onNewApp={onNewApp} onPush={onPush} onSite={onSite} onGone={gone} onChanged={list} onTrash={onTrash} onAsk={onAsk} onError={onError} />, slot)}
     <section>
       {open.length > 0 && <header className="opened"><Tabs files={open.map((o) => o.path)} now={now} dirty={dirty} onShow={setNow} onClose={closing} />
         <Wrap />

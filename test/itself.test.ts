@@ -25,9 +25,9 @@ afterAll(() => { process.chdir(cwd); p.close(); });
 const run = async (task: any, text = "", more = {}) => { p.it.heard = []; const s = p.sessions.create(ROOT, { app: STUDIO, task, text, ...more }); s.pid = process.pid; await work(ROOT, s, new AbortController().signal); return p.sessions.read(ROOT, s.id)!; };
 const ran = () => { try { return fs.readFileSync(path.join(p.ROOT, "ran"), "utf8").length; } catch { return 0; } };
 
-test("only its code is written, and never what it depends on", () => {
-  for (const ok of [A, "README.md", "test/b.test.ts", "manager/src/x.ts"]) expect(writable(ROOT, STUDIO, ok).rel).toBe(ok);
-  for (const no of ["package.json", "install.sh", ".env", ".git/config", "studio/../../out.ts", "apps/x/a.ts", "README.md/x.ts", "studio/node_modules/x.ts"]) expect(() => writable(ROOT, STUDIO, no)).toThrow();
+test("only what is of it is written", () => {
+  for (const ok of [A, "README.md", "test/b.test.ts", "manager/src/x.ts", "package.json"]) expect(writable(ROOT, ok).rel).toBe(ok);
+  for (const no of [".env", ".git/config", "studio/../../out.ts", "studio/node_modules/x.ts"]) expect(() => writable(ROOT, no)).toThrow();
   expect(failedTests("test/a.test.ts:\n(pass) one\n(fail) two > three [12.30ms]\n\ntest/b.test.ts:\n(fail) four\n")).toEqual([{ file: "test/a.test.ts", line: 0, text: "two > three" }, { file: "test/b.test.ts", line: 0, text: "four" }]);
 });
 
@@ -37,7 +37,7 @@ test("it is told its own rules, reads its own files, and what it proposes is che
   expect([s.status, s.error, s.changes!.map((c) => c.path), s.see]).toEqual(["done", "", [A], ""]);
   const [first] = p.it.heard, tools = first.tools.map((t: any) => t.function.name);
   expect(first.messages[0].content).toMatch(/Loopar Studio ITSELF[\s\S]*Keep it plain/);
-  for (const no of ["see_page", "framework_limit", "make_entities"]) expect(tools).not.toContain(no);
+  for (const no of ["see_page", "make_entities"]) expect(tools).not.toContain(no);
   expect(String(p.it.heard[1].messages.at(-1).content)).toContain("export const a = 1;");
   expect(String(p.it.heard[2].messages.at(-1).content)).toContain(`${A}:1:`);
   const n = approved(s)!, done = await run(n.task, n.text, n.more);

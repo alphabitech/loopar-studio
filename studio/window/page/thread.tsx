@@ -129,7 +129,6 @@ function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   }
   if (t.discarded) return <p className="words">Discarded. Nothing was written.</p>;
   if (t.plan) return <div className="acts">{yes("Make it")}{discard}<small>Or say below what to change.</small></div>;
-  if (t.limit) return <div className="acts">{yes("Change it in Loopar")}{discard}<small>Then {t.app} goes on by itself.</small></div>;
   if (t.to) return <div className="acts">{yes("Bring it up to date")}{no("Not now")}</div>;
   if (t.diffs?.length && !t.applied && t.waits) return <div className="acts">{yes("Apply")}{discard}<small>Or say below what to change.</small></div>;
   if (t.task === "install" && t.status === "done") return <div className="acts"><button className="yes" onClick={doing.site}>Open it</button></div>;
@@ -159,10 +158,10 @@ function Asked({ t }: { t: Turn }) {
 
 const kindOf = (t: Turn, last: boolean) => (t.status === "running" || (last && t.command?.state === "running") ? "live" : t.status === "failed" || t.checks?.some((c) => !c.ok && t.applied) ? "bad" : last && t.waits ? "waits" : "done");
 
-function One({ t, last, aside, looks, files, root, doing }: { t: Turn; last: boolean; aside: boolean; /** What was in front is told when it changes. */ looks: boolean; /** Those the conversation knows. */ files: string[]; root: string; doing: Doing }) {
-  return <article className={`turn ${aside ? "aside" : ""} ${last ? "last" : ""}`}>
+function One({ t, last, looks, files, root, doing }: { t: Turn; last: boolean; /** What was in front is told when it changes. */ looks: boolean; /** Those the conversation knows. */ files: string[]; root: string; doing: Doing }) {
+  return <article className={`turn ${last ? "last" : ""}`}>
     <Diamond kind={kindOf(t, last)} />
-    <h3>{aside && <small>In the framework</small>}{askedOf(t)}</h3>
+    <h3>{askedOf(t)}</h3>
     {t.look && looks && <button className="with" title={t.look.file} onClick={() => doing.open(t.look!.file, t.look!.from)}><Kind path={t.look.file} />{t.look.file.split("/").at(-1)}{linesOf(t.look)}</button>}
     {!!t.attached?.length && <Given files={t.attached} root={root} />}
     <Steps t={t} />
@@ -175,7 +174,7 @@ function One({ t, last, aside, looks, files, root, doing }: { t: Turn; last: boo
     {t.findings && <Findings key={t.id} t={t} last={last} files={files} doing={doing} />}
     <Checks t={t} doing={doing} />
     {!!t.list?.length && <ul className="made">{t.list.slice(0, 40).map((x, i) => <li key={i}>{x}</li>)}</ul>}
-    {!!t.diffs?.length && <ul className="diffs">{t.diffs.map((d) => <li key={d.path}><button onClick={() => (last && !t.applied ? doing.look(t.id, d.path) : doing.open(d.path, 0))}><Kind path={d.path} /><span>{t.app === FRAMEWORK ? d.path : d.path.replace(`apps/${t.app}/`, "")}</span><ins>+{d.added}</ins>{d.removed > 0 && <del>−{d.removed}</del>}</button></li>)}</ul>}
+    {!!t.diffs?.length && <ul className="diffs">{t.diffs.map((d) => <li key={d.path}><button onClick={() => (last && !t.applied ? doing.look(t.id, d.path) : doing.open(d.path, 0))}><Kind path={d.path} /><span>{d.path.startsWith(`apps/${t.app}/`) ? d.path.slice(`apps/${t.app}/`.length) : d.path}</span><ins>+{d.added}</ins>{d.removed > 0 && <del>−{d.removed}</del>}</button></li>)}</ul>}
     {last && <Actions t={t} doing={doing} />}
   </article>;
 }
@@ -185,10 +184,9 @@ export function Thread({ turns, root, doing }: { turns: Turn[]; root: string; do
   // It stays at the end while you are there; it doesn't take you from what you read.
   useLayoutEffect(() => { const b = box.current; if (b && near.current) b.scrollTop = b.scrollHeight; }, [turns]);
   useLayoutEffect(() => { near.current = true; const b = box.current; if (b) b.scrollTop = b.scrollHeight; }, [last?.id]);
-  const home = turns.find((t) => t.app !== FRAMEWORK);
   const files = [...new Set(turns.flatMap((t) => [...(t.seen ?? []), ...(t.diffs ?? []).map((d) => d.path), ...(t.look ? [t.look.file] : [])]))];
   const front = (t?: Turn) => (t?.look ? `${t.look.file} ${t.look.from} ${t.look.to}` : "");
   return <div className="thread" ref={box} onScroll={(e) => { const b = e.currentTarget; near.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
-    {turns.map((t, i) => <One key={t.id} t={t} root={root} files={files} looks={front(t) !== front(turns[i - 1])} last={t === last} aside={!!home && t.app === FRAMEWORK && (!!t.back || turns.some((x) => x.back?.app === home.app))} doing={doing} />)}
+    {turns.map((t, i) => <One key={t.id} t={t} root={root} files={files} looks={front(t) !== front(turns[i - 1])} last={t === last} doing={doing} />)}
   </div>;
 }

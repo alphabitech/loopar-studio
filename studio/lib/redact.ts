@@ -29,3 +29,25 @@ export function scrubText(text: unknown) {
   for (const [re, rep] of TEXT_SECRETS) out = out.replace(re, rep);
   return out;
 }
+
+export const HIDDEN = "[hidden]";
+const A_KEY = /pass|pwd|secret|token|key|salt|hash|credential|auth(?!or)|private|signature|cookie|jwt|dsn|cert|webhook|licen[sc]e|connection_?string/i;
+/** Long, with letters and digits and without a space: nobody writes that by hand. */
+const LOOKS = /^(?=.*[A-Za-z])(?=.*\d)[\w+/=.~-]{24,}$/;
+
+/** A settings file without the values of its keys: where they are is seen, what they are isn't. */
+export function withoutKeys(text: string) {
+  return scrubText(text
+    // "name": "value", also in what isn't quite JSON
+    .replace(/((["']?)([\w.-]+)\2\s*[:=]\s*)("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\d{6,})/g, (all, before, _q, name, value) => {
+      const quoted = /^["']/.test(value), inside = quoted ? value.slice(1, -1) : value;
+      if (!inside || /^(commit|version|sha)$/i.test(name) || !(A_KEY.test(name) || (quoted && LOOKS.test(inside) && !/^\d{4}-\d\d-\d\d/.test(inside)))) return all;
+      return `${before}${quoted ? `${value[0]}${HIDDEN}${value[0]}` : `"${HIDDEN}"`}`;
+    })
+    // the same in a list
+    .replace(/"((?=[^"]*[A-Za-z])(?=[^"]*\d)[\w+/=~-]{32,})"(?!\s*:)/g, `"${HIDDEN}"`))
+    .replaceAll("[redacted]", HIDDEN);
+}
+
+/** Of an .env, which names it has and if they have something. */
+export const namesOf = (text: string) => text.split("\n").flatMap((l) => { const m = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=\s*(.*)$/.exec(l); return m ? [`${m[1]}=${m[2]!.replace(/^["']|["']$/g, "").trim() ? "[set]" : ""}`] : []; }).join("\n");

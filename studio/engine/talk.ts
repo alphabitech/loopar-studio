@@ -4,6 +4,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { kindOf } from "../lib/kinds.ts";
+import { withoutKeys } from "../lib/redact.ts";
 import { part } from "../lib/source-reader.ts";
 import { toldCommand } from "./command.ts";
 import { thread, type Session } from "./session.ts";
@@ -61,7 +63,11 @@ export function inFront(root: string, look: Session["look"], known = false) {
   if (!look) return "";
   let text = "";
   try { text = fs.readFileSync(path.join(root, look.file), "utf8"); } catch { return ""; }
-  const { from, to, text: selected, unsaved, errors } = look;
+  const kind = kindOf(look.file), { from, to, unsaved } = look;
+  // Of where keys are, only that it is open: neither what is selected nor what the editor says of it.
+  if (kind !== "code" && kind !== "config") return `[Note of the application: the user has ${look.file} open. What it has isn't told to you.]`;
+  const clean = (t: string) => (kind === "config" ? withoutKeys(t) : t), selected = kind === "config" ? "(part of a setting: it may be a key, and isn't told to you)" : look.text, errors = look.errors && clean(look.errors);
+  text = clean(text);
   const seen = part(text, from > 80 ? from - 40 : 1);
   return `[Note of the application: the user has ${look.file} open${from ? `, with this of it selected (line${to > from ? `s ${from} to ${to}` : ` ${from}`}):\n<selected>\n${selected}\n</selected>\n` : ". "}"This", "here" or "the file" is that. If what is asked isn't about it, leave it aside.${unsaved ? ` It has changes that aren't saved: ${known ? "what you read" : "below"} is what is saved.` : ""}${errors ? ` The editor refused to save it, and this is what the user sees:\n<errors>\n${errors}\n</errors>\nIt checks with the types the file reaches: if the code is right, say so.\n` : ""}${known ? " You read it already, and it is the same]" : `
 <file path="${look.file}">

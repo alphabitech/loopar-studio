@@ -1,11 +1,10 @@
 /** Which model it works with: how it is told, and how it is changed. For the window and for the manager's screen; the key goes in and never comes out. */
-import { frameworkOpen } from "./extensions.ts";
 import { FRAMEWORK } from "./files.ts";
 import { chosen, PRESETS, readConfig, spentThisMonth, writeConfig, type StudioConfig } from "./settings.ts";
 
 export function modelInfo() {
   const config = readConfig(), { keys, ...rest } = config;
-  return { ...rest, has: Object.keys(keys).filter((k) => keys[k]), ready: chosen(config)?.label ?? null, spent: spentThisMonth(), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, provider: p.provider, key: p.key, price: p.price })), opensFramework: frameworkOpen() };
+  return { ...rest, has: Object.keys(keys).filter((k) => keys[k]), ready: chosen(config)?.label ?? null, spent: spentThisMonth(), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, provider: p.provider, key: p.key, price: p.price })) };
 }
 
 /** It throws with what is wrong, and then nothing changes. */

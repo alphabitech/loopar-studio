@@ -16,7 +16,11 @@ Read README.md first: what it does and how it is made.
 - `install.sh` runs in the sh of a Mac, and its `BUN` is that of `package.json`.
 - They are not part of Loopar. Never import from a Loopar: ask it through `studio/loopar/contract.ts`. If an op is missing, it is added in Loopar first (`packages/loopar/bin/agent.ts`), and the contract only grows.
 - `studio/engine` imports nothing of the screen (`studio/window`, `studio/*.ts`, `manager/ui`); a test checks these rules.
-- Nothing is written in an app without the user's approval, and never outside `apps/<app>`, or what `studio/engine/files.ts` opens of the framework when an extension asks for it.
+- What is worked on is the whole folder of a Loopar. What each thing of it is (code, a setting, keys, records, what programs make) is in `studio/lib/kinds.ts`, by its path, and everything that lists, reads, searches or writes asks it: nothing decides that by itself.
+- Nothing is written without the user's approval, and only what `writable` (`studio/engine/files.ts`) lets: the framework where it is on a branch and in development, nothing of the code in production.
+- A model never gets a key nor a record: of a setting, its text without keys (`withoutKeys`, `studio/lib/redact.ts`); of an `.env`, its names. What is missing or old of the rest, `studio/engine/state.ts` says.
+- What git doesn't keep is kept by `studio/engine/trash.ts` before it is changed or taken away. An app and a site aren't folders to be moved or deleted: they have tables.
+- Each app is its own repository: what is asked of git asks it in the one the file is of (`partOf`, `reposOf`).
 - The key is never shown, logged nor sent anywhere but its provider.
 - What is done is in `studio/engine`; the window and `studio/repair.ts` only show it and ask for it. In production no code is written: `explain`, in `studio/engine/tasks.ts`.
 - The window answers only to its own page: every new thing it is asked goes in `GET` or `POST` of `studio/window/server.ts`, with its Loopar through `rootOf` and its app through `appOf`. A `GET` changes nothing.

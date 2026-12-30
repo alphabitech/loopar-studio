@@ -7,11 +7,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { attach, attachedBy, fileOf } from "../engine/attached.ts";
-import { filesIn, keep, open, searchIn } from "../engine/browse.ts";
-import { asked, commands, extensions, frameworkOpen } from "../engine/extensions.ts";
-import { baseOf, diffOf, FRAMEWORK, lastUndo, MACHINE, STUDIO, undo, whole } from "../engine/files.ts";
+import { inside, keep, listed, make, move, open, searchIn, takeAway } from "../engine/browse.ts";
+import { asked, commands, extensions } from "../engine/extensions.ts";
+import { coreShut, diffOf, FRAMEWORK, lastUndo, MACHINE, STUDIO, undo, whole } from "../engine/files.ts";
 import { approved, correcting, fixing, ranCommand, reply, waits, type Next } from "../engine/flow.ts";
-import { appInfo, appNames, changedFiles, nextVersion, repoInfo, secretsIn, versionsOf, whoPushes, type AppInfo } from "../engine/git.ts";
+import { appInfo, appNames, nextVersion, repoInfo, reposOf, secretsIn, versionsOf, whoPushes, type AppInfo } from "../engine/git.ts";
 import { about, call, CORE, logFiles, power, stats } from "../engine/loopar.ts";
 import { badFolder, badPort, clashing, folder, freePort, nameIn, newFolder, short } from "../engine/machine.ts";
 import { prepare, refusal, send, type Send } from "../engine/push.ts";
@@ -20,7 +20,9 @@ import type { Session, Task } from "../engine/session.ts";
 import { modelInfo, setModel } from "../engine/model.ts";
 import { chosen, readConfig, spentThisMonth } from "../engine/settings.ts";
 import { knew } from "../engine/talk.ts";
+import { projectState } from "../engine/state.ts";
 import { check, serverErrors, suggestMessage } from "../engine/tasks.ts";
+import { empty, putBack, trashed } from "../engine/trash.ts";
 import { readTail } from "../lib/read-tail.ts";
 import { forgetInstance, home, isLoopar, isStudio, noteInstance, noteStudio, readInstances, studioSource } from "../loopar/instances.ts";
 import type { About, SupervisorStats } from "../loopar/contract.ts";
@@ -68,7 +70,7 @@ async function everyOne() {
     path: p, name: ones[i]!.name, folder: short(p), gone, error: k?.error || "", busy: k?.busy || "",
     version: k?.about?.version ?? "", mode: k?.about?.mode ?? null, locked: !!k?.about?.locked, port: k?.about?.port ?? null, sites: k?.about?.sites ?? [],
     server: k && core(k) ? { status: core(k)!.status, since: core(k)!.startedAt, crashes: core(k)!.crashes, cpu: core(k)!.cpu, rss: core(k)!.rss } : null,
-    behind: k?.repo?.behind ?? 0, framework: frameworkOpen() && !!k?.about?.framework && !!k?.repo,
+    behind: k?.repo?.behind ?? 0, coreShut: gone || isStudio(p) ? "" : coreShut(p),
     clashes: k ? clashing(ones[i]!, ones.filter((_, j) => j !== i)) : [], studio: isStudio(p),
   }));
 }
@@ -81,7 +83,7 @@ function rootOf(given: unknown) {
 }
 function appOf(root: string, given: unknown) {
   if (isStudio(root) && given === STUDIO) return STUDIO;
-  if (given === FRAMEWORK && frameworkOpen() && !isStudio(root)) return FRAMEWORK;
+  if (given === FRAMEWORK && !isStudio(root)) return FRAMEWORK;
   const app = appNames(root).find((n) => n === given);
   if (!app) throw new No("There is no such app.", 404);
   return app;
@@ -118,10 +120,10 @@ const briefs = (root: string) => sessions.conversations(root).map((thread) => {
 });
 
 /** What is open in the editor, if it is a file that may be read. */
-function looking(root: string, app: string, given: any): Session["look"] {
+function looking(root: string, given: any): Session["look"] {
   if (!given?.file) return null;
   const file = String(given.file), line = (n: unknown) => Math.max(0, Math.floor(Number(n)) || 0);
-  try { return { file: open(root, appOf(root, app), file).path, from: line(given.from), to: line(given.to), text: String(given.text ?? "").slice(0, 20_000), unsaved: !!given.unsaved, ...(given.errors ? { errors: String(given.errors).slice(0, 8000) } : {}) }; } catch { return null; }
+  try { return { file: open(root, file).path, from: line(given.from), to: line(given.to), text: String(given.text ?? "").slice(0, 20_000), unsaved: !!given.unsaved, ...(given.errors ? { errors: String(given.errors).slice(0, 8000) } : {}) }; } catch { return null; }
 }
 
 function start(root: string, { task, app, text, more }: Next) {
@@ -153,7 +155,7 @@ function ask(root: string, { app: given, text: raw, session, look: open, picture
     const c = commandOf(text);
     if (c && c.name !== "/analyze") throw new No(`${c.name} is for a Loopar. Here, say it with your words.`);
   }
-  const s = session ? sessions.read(root, session) : null, look = looking(root, s?.app || String(given ?? ""), open), c = commandOf(text);
+  const s = session ? sessions.read(root, session) : null, look = looking(root, open), c = commandOf(text);
   if (!c) {
     if (picture) {
       // One it took in this conversation. Of the desk, never: it has records.
@@ -168,6 +170,7 @@ function ask(root: string, { app: given, text: raw, session, look: open, picture
     return go({ task: "change", app: appOf(root, given), text, more: { look } });
   }
   const more = { title: text };
+  if (c.name === "/new" && known.get(root)?.about?.locked) throw new No("This server is in production: apps are made where they are developed.");
   if (c.name === "/new") return go({ task: "new", app: "", text: c.rest, more });
   if (c.name === "/update") return go({ task: "update", app: "", text: "", more });
   const own = commands().find((x) => x.name === c.name);
@@ -227,7 +230,7 @@ const GET: Record<string, (q: Q) => unknown> = {
     };
   },
   async apps({ root: r }) {
-    const root = rootOf(r), names = isStudio(root) ? [STUDIO] : [...(frameworkOpen() && (await look(root)).about?.framework && known.get(root)?.repo ? [FRAMEWORK] : []), ...appNames(root)];
+    const root = rootOf(r), own = reposOf(root), names = isStudio(root) ? [STUDIO] : [FRAMEWORK, ...new Set([...appNames(root), ...own.filter((n) => n !== FRAMEWORK)])];
     const apps: AppInfo[] = [];
     // A few at a time: each asks git.
     for (let i = 0; i < names.length; i += 6) apps.push(...await Promise.all(names.slice(i, i + 6).map((n) => appInfo(root, n))));
@@ -239,18 +242,15 @@ const GET: Record<string, (q: Q) => unknown> = {
   },
   /** The files a session would write, whole, to be seen side by side. */
   changes({ root, id }) { return (sessions.read(rootOf(root), String(id))?.changes ?? []).map(({ path: p, before, after }) => ({ path: p, before, after })); },
-  /** With those that changed since the last commit: M, or U when git doesn't have it. */
-  async files({ root: r, app: a }) {
-    const root = rootOf(r), app = appOf(root, a), base = baseOf(app);
-    const changed = await changedFiles(root, app).catch(() => []);
-    return { files: filesIn(root, app), marks: Object.fromEntries(changed.map((f) => [`${base}${f.path}`, f.untracked || f.flag.startsWith("A") ? "U" : "M"])) };
-  },
-  /** Without an app, in all that can be opened. */
-  async search({ root: r, app: a, text }) {
-    const root = rootOf(r);
-    return searchIn(root, a ? [appOf(root, a)] : isStudio(root) ? [STUDIO] : [...appNames(root), ...(frameworkOpen() && (await look(root)).about?.framework ? [FRAMEWORK] : [])], String(text ?? "").slice(0, 200));
-  },
-  file({ root: r, app, path: p }) { const root = rootOf(r); return open(root, appOf(root, app), String(p)); },
+  /** The folder of it, as it is. */
+  files({ root: r }) { return listed(rootOf(r)); },
+  /** What one of those that are closed has. */
+  folder({ root: r, path: p }) { return inside(rootOf(r), String(p)); },
+  search({ root: r, under, text }) { return searchIn(rootOf(r), String(under ?? ""), String(text ?? "").slice(0, 200)); },
+  file({ root: r, path: p }) { return open(rootOf(r), String(p)); },
+  trash({ root: r }) { return trashed(rootOf(r)); },
+  /** What it lacks to work, without an AI. */
+  standing({ root: r }) { return projectState(rootOf(r), AbortSignal.timeout(2 * 60_000)); },
   log({ root: r }) {
     const root = rootOf(r), { out, err } = logFiles(root);
     const read = (file: string, bad: boolean) => (readTail(file, 128 * 1024) || []).map((l) => ({ text: l.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, ""), bad }));
@@ -315,6 +315,13 @@ const POST: Record<string, (b: Q) => unknown> = {
     if (!isStudio(root)) throw new No("Only Studio is built from here.");
     try { return await openTerminal(root, "", "run", { line: "bun run build", atRoot: true, onEnd() {} }); } catch (e: any) { throw new No(e.message); }
   },
+  /** What puts right something that projectState told: its command, and no other. */
+  async mend({ root: r, of, name }) {
+    const root = rootOf(r), f = (await projectState(root, AbortSignal.timeout(2 * 60_000))).find((x) => x.of === of && x.name === name);
+    if (!f?.command) throw new No("There is nothing to put right there any more.");
+    const app = f.in ? appOf(root, f.in.replace(/^apps\//, "")) : "";
+    try { return await openTerminal(root, app, "run", { line: f.command, atRoot: !app, onEnd() {} }); } catch (e: any) { throw new No(e.message); }
+  },
   async power({ root: r, what }) {
     if (isStudio(rootOf(r))) throw new No("It has no server.");
     const root = rootOf(r), k = await look(root);
@@ -329,16 +336,14 @@ const POST: Record<string, (b: Q) => unknown> = {
     preview.show(a && s ? { port: a.port, domain: s.domain } : null);
     return { url: s ? `http://127.0.0.1:${preview.port}` : null };
   },
-  save({ root: r, app: a, path: p, content, hash }) {
-    const root = rootOf(r);
-    if (known.get(root)?.about?.locked) throw new No("This server is in production: apps are changed where they are developed.");
-    return keep(root, appOf(root, a), String(p), String(content), hash ?? null);
-  },
-  types({ root: r, app: a, path: p, content, known: has }) {
-    const root = rootOf(r), file = path.posix.normalize(String(p));
-    appOf(root, a);
-    return call(root, "code-types", { file, content: String(content), known: has });
-  },
+  save({ root: r, path: p, content, hash }) { return keep(rootOf(r), String(p), String(content), hash ?? null); },
+  make({ root: r, path: p, dir }) { return make(rootOf(r), String(p), dir === true); },
+  move({ root: r, from, to }) { return move(rootOf(r), String(from), String(to)); },
+  /** To the trash, or for good what a program makes again. */
+  "take-away"({ root: r, path: p }) { return { kept: takeAway(rootOf(r), String(p)) }; },
+  "put-back"({ root: r, id }) { return putBack(rootOf(r), String(id)); },
+  empty({ root: r, id }) { empty(rootOf(r), id ? String(id) : undefined); return true; },
+  types({ root: r, path: p, content, known: has }) { return call(rootOf(r), "code-types", { file: path.posix.normalize(String(p)), content: String(content), known: has }); },
   async check({ root: r, app: a }) {
     const root = rootOf(r), w = { root, s: { app: appOf(root, a) }, signal: AbortSignal.timeout(6 * 60_000) } as any;
     return [await check(w, "types"), ...(w.s.app === STUDIO ? [] : [await check(w, "layers")])];

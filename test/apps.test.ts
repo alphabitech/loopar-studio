@@ -70,18 +70,17 @@ after(() => {
   for (const d of [DIR, HOME, REMOTE]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test("it only writes files of its app: not the framework, another app, hidden files nor through a link", () => {
-  assert.equal(writable(ROOT, APP, PLAN).rel, PLAN);
-  for (const bad of ["packages/loopar/index.ts", "apps/loopar/assistant.ts", `apps/${APP}/../loopar/x.ts`, `apps/${APP}/.git/config.json`, `apps/${APP}/.env`, `apps/${APP}/node_modules/x.ts`, `apps/${APP}/run.sh`, "/etc/x.ts"]) assert.throws(() => writable(ROOT, APP, bad), undefined, bad);
-  assert.throws(() => writable(ROOT, "loopar", "apps/loopar/assistant.ts"));
+test("it writes neither what is hidden, nor what programs make, nor through a link", () => {
+  assert.equal(writable(ROOT, PLAN).rel, PLAN);
+  for (const bad of [`apps/${APP}/.git/config.json`, `apps/${APP}/.env`, `apps/${APP}/node_modules/x.ts`, `apps/${APP}/run.sh`, "/../etc/x.ts"]) assert.throws(() => writable(ROOT, bad), undefined, bad);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "studio-out-"));
   fs.symlinkSync(out, path.join(DIR, "linked"));
-  try { assert.throws(() => writable(ROOT, APP, `apps/${APP}/linked/x.ts`), /outside/); }
+  try { assert.throws(() => writable(ROOT, `apps/${APP}/linked/x.ts`), /outside/); }
   finally { fs.unlinkSync(path.join(DIR, "linked")); fs.rmSync(out, { recursive: true }); }
 });
 
 test("a draft writes nothing until it is applied, and undoing never loses what you wrote", async () => {
-  const d = new Draft(ROOT, APP);
+  const d = new Draft(ROOT);
   assert.throws(() => d.edit(PLAN, "nowhere", "x"), /isn't in/);
   assert.throws(() => d.edit(PLAN, "price", "x"), /times/);
   d.edit(PLAN, "2|   return price;", "2|   return price * quantity;"); // copied with its numbers
@@ -102,7 +101,7 @@ test("a draft writes nothing until it is applied, and undoing never loses what y
   assert.ok(!fs.existsSync(path.join(DIR, "modules/new.ts")));
 
   // Changed since it was read: nothing is written.
-  const late = new Draft(ROOT, APP);
+  const late = new Draft(ROOT);
   late.edit(PLAN, "return price;", "return 0;");
   fs.appendFileSync(path.join(process.cwd(), PLAN), "// mine\n");
   assert.throws(() => applyChanges(ROOT, APP, "000-b", late.list()), /Changed since/);
@@ -118,11 +117,11 @@ test("the key stays out of the project and only its user reads it; what is cache
 });
 
 test("it asks, edits and proposes; only approving writes it, and then it checks", async () => {
-  says = [uses("read_guide", { topics: ["data"] }), uses("read_file", { path: PLAN }), uses("edit_file", { path: "packages/loopar/index.ts", old_text: "a", new_text: "b" }), uses("propose", { explanation: "-", summary: "-" }), uses("edit_file", { path: PLAN, old_text: "return price;", new_text: "return price * quantity;" }), uses("propose", { explanation: "It ignored the quantity.", summary: "Multiply by the quantity" })];
+  says = [uses("read_guide", { topics: ["data"] }), uses("read_file", { path: PLAN }), uses("edit_file", { path: "node_modules/x.ts", old_text: "a", new_text: "b" }), uses("propose", { explanation: "-", summary: "-" }), uses("edit_file", { path: PLAN, old_text: "return price;", new_text: "return price * quantity;" }), uses("propose", { explanation: "It ignored the quantity.", summary: "Multiply by the quantity" })];
   const s = await run("change", "The total is wrong");
   assert.equal(s.error, "");
   const results = asked.at(-1).messages.filter((m) => m.role === "tool").map((m) => m.content);
-  assert.match(results[2], /Only files of/);
+  assert.match(results[2], /isn't a file of this project|made by a program|isn't a kind/);
   assert.match(results[3], /haven't edited anything/);
   assert.deepEqual([s.status, s.answer, s.diffs!.map((d) => [d.path, d.added, d.removed])], ["done", "It ignored the quantity.", [[PLAN, 1, 1]]]);
   assert.equal(read(PLAN), SOURCE, "nothing is written yet");
@@ -147,7 +146,7 @@ test("the review reports what it read, and without a model the free checks still
   says = [uses("report", { overview: "Fine", findings: [{ ...finding, file: `apps/${APP}/ghost.ts` }] }), uses("report", { overview: "Fine", findings: [{ ...finding, level: "low", title: "Small" }, finding, { ...finding, title: "Not ours", file: "packages/loopar/index.ts" }] })];
   const s = await run("analyze");
   assert.match(asked[1].messages.at(-1).content, /don't exist/);
-  assert.deepEqual(s.findings!.map((f) => [f.title, f.fix]), [["Wrong total", true], ["Not ours", false], ["Small", true]]);
+  assert.deepEqual(s.findings!.map((f) => [f.title, f.fix]), [["Wrong total", true], ["Not ours", true], ["Small", true]]);
 
   const config = readConfig();
   writeConfig({ ...config, use: "" });

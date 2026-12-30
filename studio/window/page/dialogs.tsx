@@ -1,6 +1,6 @@
 /** What is asked over the page: the model, another Loopar, and whether you are sure. */
 import { useEffect, useState } from "react";
-import { get, money, post, type ModelConfig } from "./api.ts";
+import { ago, get, money, post, type Gone, type ModelConfig } from "./api.ts";
 import { Dialog, Field } from "./pieces.tsx";
 
 export function Model({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
@@ -23,7 +23,7 @@ export function Model({ onClose, onSaved }: { onClose: () => void; onSaved: () =
       <Field label="Its key" note={has ? "There is one saved: empty keeps it." : "It is saved on this machine only, and only goes to its provider."}><input type="password" autoComplete="off" value={f.apiKey} onChange={set("apiKey")} /></Field>
       <div className="two">
         <Field label="At most, dollars a month"><input inputMode="decimal" value={f.monthly} onChange={set("monthly")} /></Field>
-        {m.opensFramework && <Field label="For the framework"><select value={f.framework} onChange={set("framework")}><option value="same">The same</option>{m.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}{m.other && <option value="other">{m.other.label}</option>}</select></Field>}
+        {<Field label="For the framework"><select value={f.framework} onChange={set("framework")}><option value="same">The same</option>{m.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}{m.other && <option value="other">{m.other.label}</option>}</select></Field>}
       </div>
       <p className="fine">The provider receives the code it reads, never the records of a site.</p>
       {error && <p className="bad">{error}</p>}
@@ -55,4 +55,18 @@ export function Another({ onClose, onStarted, onAdded }: { onClose: () => void; 
 export interface Question { title: string; text: string; yes: string; go: () => void; /** Another way to do it. */ or?: { yes: string; go: () => void } }
 export function Sure({ q, onClose }: { q: Question; onClose: () => void }) {
   return <Dialog title={q.title} onClose={onClose}><p>{q.text}</p><div className="acts"><button className="yes" autoFocus onClick={() => { onClose(); q.go(); }}>{q.yes}</button>{q.or && <button onClick={() => { onClose(); q.or!.go(); }}>{q.or.yes}</button>}<button onClick={onClose}>Cancel</button></div></Dialog>;
+}
+
+/** What was deleted, and how the settings were before each change. */
+export function Trash({ root, onClose, onBack, onError }: { root: string; onClose: () => void; onBack: () => void; onError: (e: unknown) => void }) {
+  const [all, setAll] = useState<Gone[] | null>(null), [sure, setSure] = useState(false);
+  const read = () => get<Gone[]>("trash", { root }).then(setAll, onError);
+  useEffect(() => { void read(); }, [root]);
+  const back = (g: Gone) => void post("put-back", { root, id: g.id }).then(() => { onBack(); void read(); }, onError);
+  const some = !!all?.length;
+  return <Dialog title="Trash" onClose={onClose}>
+    <p>{some ? "What was deleted here, and how each setting was before it was changed. It stays 30 days." : all ? "It is empty. What you delete here stays in it 30 days." : ""}</p>
+    {some && <ul className="trash">{all.map((g) => <li key={g.id}><span title={g.path}>{g.path}{g.dir ? "/" : ""}<small>{g.why === "before" ? "before a change" : "deleted"}, {ago(g.at)}</small></span><button onClick={() => back(g)}>{g.why === "before" ? "Go back to it" : "Put it back"}</button></li>)}</ul>}
+    <div className="acts"><button className="yes" autoFocus onClick={onClose}>Close</button>{some && <button onClick={() => { if (!sure) return setSure(true); void post("empty", { root }).then(() => { setSure(false); void read(); }, onError); }}>{sure ? "Yes, empty it for good" : "Empty it"}</button>}</div>
+  </Dialog>;
 }

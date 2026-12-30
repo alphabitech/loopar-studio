@@ -163,7 +163,7 @@ test("what changed is seen in a folder, and in a commit when nothing waits", asy
   assert.match((await asks({ path: "apps/shop/modules" })).status, /b\.ts/);
   assert.match((await asks({ path: B })).diff, /\+export const b = 8;/);
   assert.match((await asks({ commit: "--output=x" })).error, /number of one/);
-  assert.match((await asks({ path: "../../package.json" })).error, /Only what is of/);
+  assert.match((await asks({ path: "../../package.json" })).error, /isn't of this project/);
 });
 
 test("what is discarded doesn't wait any more, and the conversation knows it", async () => {

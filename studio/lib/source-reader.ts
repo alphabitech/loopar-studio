@@ -1,11 +1,13 @@
 /**
- * What the model reads of a Loopar's source: any code file of the apps and of
- * the framework, in parts when it is long, and a search through all of it.
- * Only code: no sites, no configuration, nothing hidden. It reads the Loopar
- * whose folder this process runs in (engine/run.ts).
+ * What the model reads of a Loopar: any file of its folder, in parts when it
+ * is long, and a search through its code. What each one is, kinds.ts says: of
+ * the settings, without their keys; of records and of what programs make,
+ * nothing. It reads the Loopar whose folder this process runs in (engine/run.ts).
  */
 import fs from "node:fs";
 import path from "node:path";
+import { kindOf, type PathKind } from "./kinds.ts";
+import { namesOf, withoutKeys } from "./redact.ts";
 
 /** What a result may measure, as JSON: under the cut of the conversation. */
 const PART = 36000;
@@ -16,14 +18,14 @@ const MAX_FILE = 2_000_000;
 const rootOf = () => process.cwd();
 /** Of a Loopar or, in the folder of Studio itself, of it. */
 const itself = () => !fs.existsSync(path.join(rootOf(), "packages")) && fs.existsSync(path.join(rootOf(), "studio/index.ts"));
-const rootsOf = () => (itself() ? ["manager", "studio", "bin", "test", "bench", "README.md", "CLAUDE.md"] : ["apps", "packages", "bin", "test"]);
-const starts = () => rootsOf().map((r) => (r.includes(".") ? r : `${r}/`)).join(", ").replace(/, ([^,]+)$/, " or $1");
+/** The repository of Loopar. The rest of its folder is of whoever uses it: sites, settings, other apps. */
+export const FRAMEWORK_CODE = ["packages", "apps/loopar", "bin", "test", "app", "dev-databases", "CLAUDE.md", "README.md", "package.json", "main.html", "vite.config.ts", "bunfig.toml", ...["", ".base", ".client", ".server", ".aliases"].map((t) => `tsconfig${t}.json`)];
 /** Where a search looks when it isn't told: what an app is made with. */
 const USUAL = ["apps", "packages/loopar"];
-const CODE = /\.(ts|tsx|js|jsx|css)$/;
-const SKIP = new Set(["node_modules", "dist", "build", "uploads", "backups", "sites", "coverage"]);
+/** Where a search looks: the texts of a translation, or a list of libraries, would be all that is found. */
+const CODE = /\.(ts|tsx|js|jsx|css|html|ya?ml|toml|sh)$/;
+const MAX_FOLDER = 300;
 
-const hidden = (part: string) => part.startsWith(".") || SKIP.has(part);
 const clip = (line: string, max: number) => (line.length > max ? `${line.slice(0, max)}… (line cut)` : line);
 
 /** Lines from `from`, numbered, up to what fits; `next_from` when there is more. */
@@ -54,49 +56,60 @@ export function withoutNumbers(text: string) {
   return numbered && lines.every((l) => !l || /^\d+\|( |$)/.test(l)) ? lines.map((l) => l.replace(/^\d+\| ?/, "")).join("\n") : text;
 }
 
-/** The absolute path of a code file or folder, or null when it isn't one that is read. */
-function locate(given: unknown): string | null {
-  const relative = path.posix.normalize(String(given ?? "").trim().replace(/^\/+/, "").replace(/\/+$/, ""));
-  const ROOTS = rootsOf(), root = ROOTS.find((r) => relative === r || relative.startsWith(`${r}/`));
-  if (!root || relative.slice(root.length).split("/").some((p) => p && hidden(p))) return null;
-  const file = path.join(rootOf(), relative);
+/** A place of the folder, as it is named from its root; null when it is out of it, or isn't there. */
+function locate(given: unknown): { rel: string; file: string } | null {
+  const rel = path.posix.normalize(String(given ?? "").trim().replace(/^\/+/, "").replace(/\/+$/, "") || ".");
+  if (rel === ".." || rel.startsWith("../")) return null;
+  const file = path.join(rootOf(), rel);
   try {
-    const real = fs.realpathSync(file);
-    const base = fs.realpathSync(rootOf());
-    const inside = path.relative(base, real).split(path.sep).join("/");
-    // A link may not lead out of the code either.
-    return ROOTS.some((r) => inside === r || inside.startsWith(`${r}/`)) && !inside.split("/").some(hidden) ? file : null;
+    // A link may not lead out of it either, nor to what isn't told.
+    const inside = path.relative(fs.realpathSync(rootOf()), fs.realpathSync(file)).split(path.sep).join("/");
+    return inside.startsWith("..") || path.isAbsolute(inside) || kindOf(inside) !== kindOf(rel) ? null : { rel, file };
   } catch { return null; }
 }
 
-export function readSource(given: unknown, from?: unknown) {
-  const file = locate(given);
-  if (!file) return { error: `There is no code file there. Paths start with ${starts()}; search_code finds them.` };
-  if (fs.statSync(file).isDirectory()) {
-    const entries = fs.readdirSync(file, { withFileTypes: true })
-      .filter((e) => !hidden(e.name) && (e.isDirectory() || CODE.test(e.name)));
-    return { folder: entries.slice(0, 300).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort(), ...(entries.length > 300 ? { more: entries.length - 300 } : {}) };
+const WHY: Record<Exclude<PathKind, "code" | "config">, string> = {
+  secret: "It is where keys are kept: it is there, and what it has isn't told to you. If something of it is wrong, tell the user what to look at.",
+  data: "It is what a site keeps, of its people: it isn't told to you. If it is there, and answers, is in project_state.",
+  made: "It is made by a program, and isn't read: what is missing or old of it is in project_state.",
+};
+
+/** `text`: what it would be, instead of what is written. */
+export function readSource(given: unknown, from?: unknown, text?: string | null) {
+  const at = text == null ? locate(given) : { rel: path.posix.normalize(String(given).replace(/^\/+/, "")), file: "" };
+  if (!at) return { error: "There is nothing there. Paths start at the root of the project: apps/…, packages/…; an empty one gives what the root has, and search_code finds them." };
+  const { rel, file } = at, kind = kindOf(rel);
+  if (text == null && fs.statSync(file).isDirectory()) {
+    if (kind !== "code" && kind !== "config") return { error: WHY[kind] };
+    const entries = fs.readdirSync(file, { withFileTypes: true }).filter((e) => !/^(\.git|\.DS_Store|_to_delete)$/.test(e.name));
+    // What isn't read is named too: that it is there says something.
+    const name = (e: fs.Dirent) => { const k = kindOf(rel === "." ? e.name : `${rel}/${e.name}`); return `${e.name}${e.isDirectory() ? "/" : ""}${k === "code" || k === "config" ? "" : ` (${k === "secret" ? "keys" : k === "data" ? "records" : "made by a program"})`}`; };
+    return { folder: entries.slice(0, MAX_FOLDER).map(name).sort(), ...(entries.length > MAX_FOLDER ? { more: entries.length - MAX_FOLDER } : {}) };
   }
-  if (!CODE.test(file) && !rootsOf().includes(path.basename(file))) return { error: "Only code files can be read." };
-  return part(fs.readFileSync(file, "utf8"), from);
+  if (kind === "secret" && /(^|\/)\.env/.test(rel)) return { names: namesOf(text ?? fs.readFileSync(file, "utf8")), note: "Only which names it has. [set]: it has a value, that isn't told to you." };
+  if (kind !== "code" && kind !== "config") return { error: WHY[kind] };
+  if (text == null && fs.statSync(file).size > MAX_FILE) return { error: "It is too big to be read." };
+  const content = text ?? fs.readFileSync(file, "utf8");
+  if (content.slice(0, 8000).includes("\0")) return { error: "It isn't text." };
+  return kind === "config" ? { ...part(withoutKeys(content), from), note: "Settings: [hidden] is where a key is, that isn't told to you. They are changed with edit_file, a text of them without [hidden]." } : part(content, from);
 }
 
 async function* codeIn(dir: string): AsyncGenerator<string> {
   const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (hidden(e.name)) continue;
     const full = path.join(dir, e.name);
+    if (kindOf(path.relative(rootOf(), full).split(path.sep).join("/")) !== "code" || (e.isDirectory() && e.name.startsWith("."))) continue;
     if (e.isDirectory()) yield* codeIn(full);
     else if (e.isFile() && CODE.test(e.name)) yield full;
   }
 }
 
 /** Where a text is in the code, as `file:line: text`; case doesn't matter. */
-export async function searchCode(query: unknown, folder?: unknown, usual = itself() ? rootsOf().filter((r) => !r.includes(".")) : USUAL) {
+export async function searchCode(query: unknown, folder?: unknown, usual = itself() ? ["."] : USUAL) {
   const wanted = String(query ?? "").trim().toLowerCase();
   if (wanted.length < 3) return { error: "Search for at least 3 characters." };
   const start = folder ? locate(folder) : null;
-  if (folder && !start) return { error: `There is no code folder there. Paths start with ${starts()}.` };
+  if (folder && !start) return { error: "There is no such folder. Paths start at the root of the project." };
   const found: string[] = [];
   let total = 0;
   const look = async (file: string) => {
@@ -109,7 +122,11 @@ export async function searchCode(query: unknown, folder?: unknown, usual = itsel
       if (++total <= MAX_FOUND) found.push(`${name}:${i + 1}: ${clip(line.trim(), 200)}`);
     });
   };
-  if (start && fs.statSync(start).isFile()) { if (CODE.test(start)) await look(start); }
-  else for (const root of start ? [start] : usual.map((r) => path.join(rootOf(), r))) for await (const file of codeIn(root)) await look(file);
+  if (start && kindOf(start.rel) !== "code") return { error: "Only code is searched." };
+  if (start && fs.statSync(start.file).isFile()) await look(start.file);
+  else for (const root of start ? [start.file] : usual.map((r) => path.join(rootOf(), r))) {
+    if (CODE.test(root)) { if (fs.existsSync(root)) await look(root); }
+    else for await (const file of codeIn(root)) await look(file);
+  }
   return { found, ...(total > found.length ? { more: total - found.length, hint: "Search in a folder, or for a longer text." } : {}) };
 }

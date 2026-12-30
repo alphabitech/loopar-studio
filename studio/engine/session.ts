@@ -61,12 +61,8 @@ export interface Session {
    * with `into`, what that app lacks for `ask`, whose code comes after.
    */
   plan: { site: string; plan: unknown; view: PlanView; into?: string; ask?: string } | null;
-  /** An app that can't go on because of the framework: what stops it, and what Loopar should do. */
-  limit: { what: string; wanted: string } | null;
   /** Of a server that doesn't work: where the cause is (an app, "loopar" or "outside") and what would bring it back without touching its code. */
   remedy: { where: string; action: "none" | "restart" | "previous_release" } | null;
-  /** Work on the framework that an app waits for: where to go back. */
-  back: { app: string; id: string; ask: string } | null;
   /** What was made, or what is coming (the commits of an update). */
   list: string[] | null;
   /** What went on by itself after it (flow.ts, onward). */
@@ -143,7 +139,7 @@ export function list(root: string, limit = KEEP): Session[] {
   return names.sort().reverse().slice(0, limit).map((n) => readKept(root, n.slice(0, -5))).filter(Boolean) as Session[];
 }
 
-/** What led to it, the first one first: what it was asked after, what it went on from, and the detours by the framework. */
+/** What led to it, the first one first: what it was asked after, and what it went on from. */
 export function thread(root: string, id: string) {
   const all = list(root), s = all.find((x) => x.id === id) ?? read(root, id);
   return s ? threadIn(all, s) : [];
@@ -152,7 +148,7 @@ export function threadIn(all: Session[], last: Session) {
   const out: Session[] = [];
   for (let s: Session | null = last; s && !out.includes(s) && out.length < KEEP;) {
     out.unshift(s);
-    const at: Session = s, before: string | null | undefined = all.find((x) => x.next === at.id)?.id ?? at.after ?? at.back?.id;
+    const at: Session = s, before: string | null | undefined = all.find((x) => x.next === at.id)?.id ?? at.after;
     s = before ? all.find((x) => x.id === before) ?? null : null;
   }
   return out;
@@ -160,12 +156,9 @@ export function threadIn(all: Session[], last: Session) {
 
 export function create(root: string, data: Pick<Session, "app" | "task" | "text"> & Partial<Session>): Session {
   const id = `${Date.now().toString(36).padStart(9, "0")}-${Math.random().toString(36).slice(2, 6)}`;
-  // The same thread, until the app goes on.
-  const before = data.after && !data.back ? read(root, data.after) : null;
   const s: Session = {
     status: "running", pid: null, startedAt: Date.now(), endedAt: null, steps: [], look: null, seen: [], see: "", looked: [], answer: "", error: "", findings: null,
-    changes: null, diffs: null, summary: "", plan: null, limit: null, remedy: null, back: null, list: null, next: null, given: null, checks: null, applied: false, started: false, stale: false, attempt: 0, after: null, model: "", title: "", cost: 0,
-    ...(before?.app === data.app ? { back: before.back ?? null } : {}),
+    changes: null, diffs: null, summary: "", plan: null, remedy: null, list: null, next: null, given: null, checks: null, applied: false, started: false, stale: false, attempt: 0, after: null, model: "", title: "", cost: 0,
     ...data, id,
   };
   save(root, s);
@@ -177,7 +170,7 @@ export function create(root: string, data: Pick<Session, "app" | "task" | "text"
 
 /** The last of each conversation, the newest first. */
 export function conversations(root: string) {
-  const all = list(root), left = new Set(all.flatMap((s) => [s.after, s.back?.id, s.next && s.id]).filter(Boolean));
+  const all = list(root), left = new Set(all.flatMap((s) => [s.after, s.next && s.id]).filter(Boolean));
   return all.filter((s) => !left.has(s.id)).map((s) => threadIn(all, s));
 }
 

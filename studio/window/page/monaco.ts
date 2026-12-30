@@ -9,6 +9,11 @@ import "monaco-editor/languages/definitions/typescript/register";
 import "monaco-editor/languages/definitions/javascript/register";
 import "monaco-editor/languages/definitions/css/register";
 import "monaco-editor/languages/definitions/markdown/register";
+import "monaco-editor/languages/definitions/html/register";
+import "monaco-editor/languages/definitions/yaml/register";
+import "monaco-editor/languages/definitions/shell/register";
+import "monaco-editor/languages/definitions/ini/register";
+import "monaco-editor/languages/definitions/xml/register";
 import * as ts from "monaco-editor/languages/features/typescript/register";
 import { post, type CodeTypes } from "./api.ts";
 
@@ -37,9 +42,11 @@ const judge = (types: boolean) => {
 };
 judge(false);
 
-export const KIND: Record<string, string> = { ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", css: "css", md: "markdown", json: "json" };
-export const uriOf = (file: string) => monaco.Uri.parse(`file:///${file}`);
-export const modelOf = (file: string, content: string) => monaco.editor.getModel(uriOf(file)) ?? monaco.editor.createModel(content, KIND[file.split(".").at(-1)!], uriOf(file));
+export const KIND: Record<string, string> = { ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", css: "css", md: "markdown", json: "json", jsonl: "json", lock: "json", html: "html", yml: "yaml", yaml: "yaml", sh: "shell", toml: "ini", conf: "ini", env: "ini", gitignore: "ini", editorconfig: "ini", svg: "xml", xml: "xml" };
+/** How it is painted, by its name: `.env.local` is one of settings too. */
+const languageOf = (file: string) => (/(^|\/)\.env/.test(file) ? "ini" : KIND[file.split(".").at(-1)!] ?? "plaintext");
+export const uriOf = (file: string) => monaco.Uri.file(`/${file}`);
+export const modelOf = (file: string, content: string) => monaco.editor.getModel(uriOf(file)) ?? monaco.editor.createModel(content, languageOf(file), uriOf(file));
 /** How each language is painted comes apart; with this, before the first file is shown. */
 export const ready = Promise.all(["typescript", "javascript", "css", "markdown", "json"].map((l) => monaco.editor.colorize("", l, {}))).then(() => {}, () => {});
 /** Painted before it is seen, down to a line: the editor leaves it for when the page has nothing to do, and with a site at its side that may take seconds. */
@@ -54,9 +61,9 @@ const had = new Map<string, { files: Map<string, string>; known: Record<string, 
 let shown = "";
 
 /** The types a file needs. Its errors count from then on. */
-export async function loadTypes(root: string, app: string, file: string, content: string) {
+export async function loadTypes(root: string, file: string, content: string) {
   const of = (side: string) => { const key = `${root} ${side}`, it = had.get(key) ?? { files: new Map(), known: {}, modules: {} }; had.set(key, it); return { key, it }; };
-  const ask = (side: string) => post<CodeTypes>("types", { root, app, path: file, content, known: of(side).it.known });
+  const ask = (side: string) => post<CodeTypes>("types", { root, path: file, content, known: of(side).it.known });
   // Which project it is of, the Loopar says: what was told of the other one isn't of use.
   const guess = /\.tsx$|\/client\//.test(file) ? "client" : "server";
   let types = await ask(guess);

@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { appDir, FRAMEWORK, installerOf, STUDIO, whole } from "./files.ts";
+import { isStudio } from "../loopar/instances.ts";
 import { call } from "./loopar.ts";
 
 export interface AppInfo {
@@ -45,6 +46,14 @@ export function appNames(root: string) {
       .filter((e) => e.isDirectory() && e.name !== FRAMEWORK && !e.name.startsWith(".") && fs.existsSync(path.join(root, "apps", e.name, "installer.json")))
       .map((e) => e.name).sort();
   } catch { return []; }
+}
+
+/** What has a repository of its own: the framework, each app, or Studio. */
+export function reposOf(root: string) {
+  if (isStudio(root)) return fs.existsSync(path.join(root, ".git")) ? [STUDIO] : [];
+  let apps: string[] = [];
+  try { apps = fs.readdirSync(path.join(root, "apps")).filter((n) => n !== FRAMEWORK && !n.startsWith(".") && fs.existsSync(path.join(root, "apps", n, ".git"))).sort(); } catch { /* none */ }
+  return [...(fs.existsSync(path.join(root, ".git")) ? [FRAMEWORK] : []), ...apps];
 }
 
 export const appInfo = async (root: string, name: string): Promise<AppInfo> => ({ name, version: versionIn(installer(root, name)), ...await repoInfo(appDir(root, name)) });

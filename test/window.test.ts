@@ -64,17 +64,17 @@ test("a file is attached only from here, to a Loopar of the list, and only its p
   expect((await post("ask", { root: p.ROOT, app: "shop", text: "x", attached: ["nothing"] })).ok).toBe(false);
 });
 
-test("only the files of an app of the list are read and kept", async () => {
-  const q = (o: Record<string, string>) => `/api/file?${new URLSearchParams({ root: p.ROOT, app: "shop", ...o })}`;
-  const all = await (await get(`/api/files?${new URLSearchParams({ root: p.ROOT, app: "shop" })}`)).json();
-  expect([all.files.includes(FILE), all.files.every((f: string) => f.startsWith("apps/shop/"))]).toEqual([true, true]);
+test("only what is in the folder of a Loopar of the list is read and kept", async () => {
+  const q = (o: Record<string, string>) => `/api/file?${new URLSearchParams({ root: p.ROOT, ...o })}`;
+  const all = await (await get(`/api/files?${new URLSearchParams({ root: p.ROOT })}`)).json();
+  expect([all.files.includes(FILE), all.files.includes("sites/dev/.env"), all.files.some((f: string) => f.startsWith(".loopar"))]).toEqual([true, true, false]);
   const f = await (await get(q({ path: FILE }))).json();
   expect(f.content).toBe("export const total = 1;\n");
-  for (const no of [{ path: "sites/dev/.env" }, { path: `apps/shop/../../sites/dev/.env` }, { path: "/etc/passwd" }, { root: "/etc", path: FILE }, { app: "loopar", path: "package.json" }]) expect((await get(q(no as any))).ok).toBe(false);
-  const save = (o: any) => post("save", { root: p.ROOT, app: "shop", path: FILE, content: "export const total = 2;\n", hash: f.hash, ...o });
+  for (const no of [{ path: "../../etc/passwd" }, { path: "/etc/passwd" }, { root: "/etc", path: FILE }, { path: "apps" }]) expect((await get(q(no as any))).ok).toBe(false);
+  const save = (o: any) => post("save", { root: p.ROOT, path: FILE, content: "export const total = 2;\n", hash: f.hash, ...o });
   const wrong = await save({ content: "export const total = ;\n" });
   expect([wrong.ok, (await wrong.json()).code]).toEqual([false, "WRONG"]);
-  expect((await save({ path: "package.json" })).ok).toBe(false);
+  expect((await save({ path: "../out.ts" })).ok).toBe(false);
   const kept = await (await save({})).json();
   expect(fs.readFileSync(path.join(p.ROOT, FILE), "utf8")).toBe("export const total = 2;\n");
   // Somebody else wrote it meanwhile.
@@ -83,19 +83,32 @@ test("only the files of an app of the list are read and kept", async () => {
   expect((await save({ hash: kept.hash, content: "export const total = 3;\n" })).ok).toBe(true);
 });
 
-test("a text is found in the files of an app, or of all of them, and of nothing else", async () => {
+test("a text is found in an app, or in all the project, and not in what programs make", async () => {
   p.put("apps/desk/installer.json", "{}"); p.put("apps/desk/notes.md", `${"x".repeat(300)} TOTAL here\n`);
   p.put("apps/shop/many.ts", "const total = 0;\n".repeat(30)); p.put("apps/shop/node_modules/x/index.js", "total");
   const search = async (o: Record<string, string>) => (await get(`/api/search?${new URLSearchParams({ root: p.ROOT, ...o })}`)).json();
-  const one = await search({ app: "shop", text: "Total =" });
+  const one = await search({ under: "apps/shop", text: "Total =" });
   expect(one.found.map((f: any) => [f.file, f.count, f.hits.length])).toEqual([["apps/shop/many.ts", 30, 20], [FILE, 1, 1]]);
   expect(one.found[1].hits[0]).toEqual({ line: 1, column: 14, at: 13, text: "export const total = 3;" });
   const all = await search({ text: "total" });
   expect(all.found.map((f: any) => f.file)).toEqual(["apps/desk/notes.md", "apps/shop/many.ts", FILE]);
   const far = all.found[0].hits[0];
   expect([far.column, far.text.slice(far.at, far.at + 5)]).toEqual([302, "TOTAL"]);
-  expect((await search({ app: "shop", text: "SECRET" })).found).toEqual([]);
+  expect((await search({ under: "apps/shop", text: "SECRET" })).found).toEqual([]);
   expect((await get(`/api/search?${new URLSearchParams({ root: "/etc", text: "root" })}`)).status).toBe(404);
+});
+
+test("what is made, moved and taken away stays in that Loopar, and can come back", async () => {
+  const does = async (what: string, o: any) => { const r = await post(what, { root: p.ROOT, ...o }); return [r.ok, await r.json()] as const; };
+  expect((await does("make", { path: "apps/shop/docs/a.md" }))[1].path).toBe("apps/shop/docs/a.md");
+  expect((await does("move", { from: "apps/shop/docs", to: "apps/shop/notes" }))[1].to).toBe("apps/shop/notes");
+  const [, { kept }] = await does("take-away", { path: "apps/shop/notes" });
+  expect(fs.existsSync(path.join(p.ROOT, "apps/shop/notes"))).toBe(false);
+  expect((await (await get(`/api/trash?${new URLSearchParams({ root: p.ROOT })}`)).json())[0].path).toBe("apps/shop/notes");
+  await does("put-back", { id: kept.id });
+  expect(fs.existsSync(path.join(p.ROOT, "apps/shop/notes/a.md"))).toBe(true);
+  for (const [what, o] of [["make", { path: "../x.ts" }], ["make", { path: "apps/new", dir: true }], ["make", { path: FILE }], ["move", { from: FILE, to: "../x.ts" }], ["move", { from: "apps/shop", to: "apps/other" }], ["take-away", { path: "apps/shop" }], ["take-away", { path: "sites" }], ["take-away", { path: ".loopar" }], ["put-back", { id: "../../x" }]] as const) expect([what, (await does(what, o))[0]]).toEqual([what, false]);
+  expect((await does("take-away", { root: "/etc", path: "hosts" }))[0]).toBe(false);
 });
 
 test("a conversation is taken out only by its id, of a Loopar of the list", async () => {

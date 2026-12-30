@@ -45,8 +45,6 @@ export function extensions(): Extension[] {
   });
 }
 
-/** Working on the framework itself is open. */
-export const frameworkOpen = () => extensions().some((e) => e.framework);
 export const commands = (): Command[] => extensions().flatMap((e) => e.commands);
 /** The folders with topics for what is worked on: of the framework, or of apps. */
 export const guidesFor = (framework: boolean) => extensions().filter((e) => e.framework === framework).map((e) => path.join(e.dir, "guide"));

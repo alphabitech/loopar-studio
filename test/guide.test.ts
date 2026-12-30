@@ -52,7 +52,7 @@ test("which topic is a file's", () => {
 });
 
 test("it doesn't make half an entity, nor touch what Loopar writes", () => {
-  const d = new Draft(ROOT, "gym");
+  const d = new Draft(ROOT);
   assert.throws(() => d.write("apps/gym/modules/gym/entities/visit/visit.def.ts", "export default defineEntity({});"), /new entity or page/);
   d.write("apps/gym/modules/gym/entities/member/member.def.ts", "export default defineEntity({ name: 'Member' });");
   assert.throws(() => d.write("apps/gym/installer.json", "{}"), /written by Loopar/);

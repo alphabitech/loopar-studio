@@ -1,4 +1,4 @@
-/** Working on Loopar itself, with its extension: an app stops at something of the framework, that is changed first, and the app goes on. */
+/** Working on Loopar itself, from what is in front: where it is developed, with the checks of all that is changed. */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,8 +9,8 @@ const P = await pretend("framework");
 const { ROOT, put, it, uses, run } = P;
 const { extend, extensions, remove, commands, asked } = await import("../studio/engine/extensions.ts");
 const { writable, undo } = await import("../studio/engine/files.ts");
-const { approved, onward, correcting } = await import("../studio/engine/flow.ts");
-const { appInfo, changedFiles } = await import("../studio/engine/git.ts");
+const { approved, correcting } = await import("../studio/engine/flow.ts");
+const { changedFiles } = await import("../studio/engine/git.ts");
 const { chosen, readConfig } = await import("../studio/engine/settings.ts");
 after(P.close);
 
@@ -36,12 +36,25 @@ put("home/ext/guide/framework.md", "# The framework\n> Always.\n\nWhere things a
 put("home/ext/guide/lists.md", "# Lists\n> Anything of lists.\n> files: packages/loopar/core/list*.ts\n\nTHE WAY OF LISTS\n");
 put("home/ext/commands/tidy.md", "# /tidy\n> Tidy a part\n\nTidy $ARGS and nothing else.\n");
 
-test("without its extension the framework is out of reach", async () => {
-  assert.throws(() => writable(ROOT, "loopar", LIST), /extension/);
-  assert.match((await run("change", "loopar", "Do it")).error, /needs its extension/);
-  it.says = [{ content: "It can't be done." }];
+const HEAD = path.join(ROOT, ".git/HEAD");
+test("the framework is changed where it is developed: on a branch, and never in production", async () => {
+  assert.equal(writable(ROOT, LIST).rel, LIST);
+  const branch = fs.readFileSync(HEAD, "utf8");
+  fs.writeFileSync(HEAD, "0123456789012345678901234567890123456789\n");
+  assert.throws(() => writable(ROOT, LIST), /at a version/);
+  // Its apps have their own repository.
+  assert.equal(writable(ROOT, "apps/gym/modules/a.ts").rel, "apps/gym/modules/a.ts");
+  it.says = [uses("edit_file", { path: LIST, old_text: "LIMIT = 10", new_text: "LIMIT = 20" }), { content: "It can't be done here." }];
   await run("change", "gym", "Show 20");
-  assert.ok(!it.heard[0].tools.some((t: any) => t.function.name === "framework_limit"));
+  assert.match(it.heard[0].messages[0].content, /The framework isn't changed here\. This Loopar is at a version/);
+  assert.match(P.last(1), /at a version/);
+  fs.writeFileSync(HEAD, branch);
+  put("config/core.json", '{ "nodeEnv": "production" }');
+  for (const f of [LIST, "apps/gym/modules/a.ts"]) for (const hand of [true, false]) assert.throws(() => writable(ROOT, f, { hand }), /production/);
+  // What takes a server down may be a setting: by hand, that is put right there.
+  assert.equal(writable(ROOT, "sites/dev/config.json", { hand: true }).rel, "sites/dev/config.json");
+  assert.throws(() => writable(ROOT, "sites/dev/config.json"), /production/);
+  fs.rmSync(path.join(ROOT, "config/core.json"));
 });
 
 test("an extension is texts: added from a folder, read, and taken away without touching the folder", () => {
@@ -56,47 +69,31 @@ test("an extension is texts: added from a folder, read, and taken away without t
   extend(EXT);
 });
 
-test("of the framework only its code is written: no site, no setting, no app, nothing it depends on", () => {
-  for (const good of [LIST, "bin/x.ts", "test/unit/x.test.ts", "apps/loopar/modules/x.ts", "packages/loopar/guide/x.md"]) assert.equal(writable(ROOT, "loopar", good).rel, good);
-  for (const bad of ["sites/dev/config.json", "config/core.json", "apps/gym/modules/a.ts", "CLAUDE.md", "package.json", "packages/loopar/package.json", "packages/../sites/dev/config.json", "apps/loopar/installer.json", "packages/loopar/node_modules/x.ts", ".git/config"]) assert.throws(() => writable(ROOT, "loopar", bad), undefined, bad);
+test("all the project is written, but what programs make, what sites keep and where keys are", () => {
+  put("sites/dev/.env", "A=1"); put("sites/dev/database/dev.sqlite", "");
+  for (const good of [LIST, "bin/x.ts", "test/unit/x.test.ts", "apps/loopar/modules/x.ts", "apps/gym/modules/a.ts", "apps/gym/package.json", "CLAUDE.md", "tsconfig.json", "package.json", "bin/build/x.ts", "sites/dev/config.json"]) assert.equal(writable(ROOT, good).rel, good);
+  for (const bad of ["build/x.ts", "node_modules/x.ts", "packages/../../x.ts", "packages/loopar/node_modules/x.ts", ".git/config", ".loopar/x.json", "sites/dev/.env", "sites/dev/database/dev.sqlite", "sites/other/config.json", "apps/loopar/installer.json", "apps/nothing/a.ts"]) assert.throws(() => writable(ROOT, bad), undefined, bad);
+  assert.equal(writable(ROOT, "sites/dev/.env", { hand: true }).rel, "sites/dev/.env");
 });
 
-test("an app stops at the framework, it is changed first, and the app goes on with what was asked", async () => {
-  it.says = [uses("framework_limit", { what: "" }), uses("framework_limit", { what: "Lists stop at 10 (packages/loopar/core/list.ts)", wanted: "Let any app say how many" })];
-  const s = await run("change", "gym", "Show 20 members");
-  assert.deepEqual([s.status, s.changes, s.limit?.wanted], ["done", null, "Let any app say how many"]);
-
-  const first = approved(s)!;
-  assert.deepEqual([first.task, first.app, first.more.back], ["change", "loopar", { app: "gym", id: s.id, ask: "Show 20 members" }]);
+test("a change may be of an app and of the framework: each with its checks, and one step back", async () => {
+  put("apps/gym/.git/HEAD", "ref: refs/heads/main");
   const edit = uses("edit_file", { path: LIST, old_text: "LIMIT = 10", new_text: "LIMIT = WRONG" });
-  it.says = [edit, edit, uses("propose", { explanation: "Any app says how many.", summary: "Lists take a limit" })];
-  const f = await run(first.task, first.app, first.text, first.more);
-  assert.match(it.heard[0].messages[0].content, /Loopar ITSELF[\s\S]*The framework knows no app[\s\S]*packages\/loopar\/core\/ \(1\)/);
-  assert.match(it.heard[0].messages.at(-1).content, /Show 20 members[\s\S]*Lists stop at 10/);
-  assert.match(P.last(1), /THE WAY OF LISTS/, "it reads how that part is made before writing it");
-  assert.deepEqual([f.changes?.map((c) => c.path), f.back?.app], [[LIST], "gym"]);
-
-  // Its checks fail: it is corrected, and the app still waits.
+  it.says = [edit, edit, uses("edit_file", { path: "apps/gym/modules/a.ts", old_text: "a = 1", new_text: "a = 20" }), uses("propose", { explanation: "Any app says how many.", summary: "Lists take a limit" })];
+  const f = await run("change", "gym", "Show 20 members");
+  assert.deepEqual(f.changes?.map((c) => c.path), [LIST, "apps/gym/modules/a.ts"]);
   const apply = async (from: typeof f) => { const n = approved(from)!; return await run(n.task, n.app, n.text, n.more); };
   const bad = await apply(f);
-  assert.deepEqual([bad.checks?.map((c) => c.ok), onward(bad)], [[false, false, false], null]);
+  assert.deepEqual(bad.checks?.map((c) => [c.name, c.ok]), [["types", false], ["layers", false], ["tests", false]]);
+  assert.deepEqual([...new Set(P.askedOf("check").map((a: any) => `${a.app} ${a.what}`))].sort(), ["gym layers", "gym types", "loopar layers", "loopar tests", "loopar types"]);
   const fix = correcting(bad)!;
-  it.says = [uses("read_guide", { topics: ["lists"] }), uses("edit_file", { path: LIST, old_text: "WRONG", new_text: "20" }), uses("propose", { explanation: "It was a slip.", summary: "Lists take a limit" })];
+  it.says = [uses("edit_file", { path: LIST, old_text: "WRONG", new_text: "20" }), uses("propose", { explanation: "It was a slip.", summary: "Lists take a limit" })];
   const done = await apply(await run(fix.task, fix.app, fix.text, fix.more));
-  assert.deepEqual([done.applied, done.error, done.checks?.map((c) => [c.name, c.ok])], [true, "", [["types", true], ["layers", true], ["tests", true]]]);
-  assert.ok(done.steps.some((x) => /Restarting the server/.test(x.label)));
-
-  const back = onward(done)!;
-  assert.deepEqual([back.task, back.app, back.more.after], ["change", "gym", s.id]);
-  assert.match(back.text, /Show 20 members[\s\S]*Lists take a limit[\s\S]*packages\/loopar\/core\/list\.ts/);
-  it.says = [{ content: "It shows 20 now." }];
-  const end = await run(back.task, back.app, back.text, back.more);
-  assert.deepEqual([end.answer, end.back, onward(end)], ["It shows 20 now.", null, null]);
-
+  assert.ok(done.applied && done.checks!.every((c) => c.ok), JSON.stringify(done.checks));
   assert.deepEqual((await changedFiles(ROOT, "loopar")).map((x) => x.path), [LIST]);
-  assert.equal((await appInfo(ROOT, "loopar")).version, "8.0.0");
-  await undo(ROOT, "loopar"); await undo(ROOT, "loopar");
+  await undo(ROOT, "gym"); await undo(ROOT, "gym");
   assert.equal(fs.readFileSync(path.join(ROOT, LIST), "utf8"), "export const LIMIT = 10;\n");
+  assert.equal(fs.readFileSync(path.join(ROOT, "apps/gym/modules/a.ts"), "utf8"), "export const a = 1;\n");
 });
 
 test("it may have a model of its own", () => {
@@ -105,11 +102,10 @@ test("it may have a model of its own", () => {
 });
 
 test("from an app, what changed in the framework is seen where it is", async () => {
-  extend(EXT);
   const asks = async (args: any) => { it.says = [uses("what_changed", args), { content: "Seen." }]; await run("change", "gym", "What changed in Loopar?"); return JSON.parse(String(it.heard[1].messages.at(-1).content)); };
   put("apps/gym/.git/HEAD", "");
   put(LIST, "export const LIMIT = 77;\n");
   assert.match((await asks({ path: "packages/loopar" })).status, /core\/list\.ts/);
   assert.match((await asks({ path: LIST })).diff, /LIMIT = 77/);
-  assert.match((await asks({ path: "packages/nothing.ts" })).error, /There is no packages\/nothing\.ts in the framework/);
+  assert.match((await asks({ path: "packages/nothing.ts" })).error, /There is no packages\/nothing\.ts/);
 });
