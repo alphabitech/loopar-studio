@@ -12,11 +12,14 @@ export function fileOf(text: string, files: string[]) {
   return found.length === 1 ? { file: found[0]!, line: Number(line) || 0 } : null;
 }
 
-export function Words({ text, files, onOpen }: { text: string; files: string[]; onOpen: (file: string, line: number) => void }) {
-  return <p className="words">{text.split(PIECES).map((piece, i) => {
+type Said = { text: string; files: string[]; onOpen: (file: string, line: number) => void };
+export const Words = (it: Said) => <p className="words"><Line {...it} /></p>;
+/** The same, inside something else. */
+export function Line({ text, files, onOpen }: Said) {
+  return <>{text.split(PIECES).map((piece, i) => {
     if (!(i % 2)) return <Fragment key={i}>{piece}</Fragment>;
     if (piece.startsWith("**")) return <b key={i}>{piece.slice(2, -2)}</b>;
     const inside = piece.replace(/^`|`$/g, ""), at = fileOf(inside, files);
     return at ? <button key={i} className="place" title={`${at.file}${at.line ? `:${at.line}` : ""}`} onClick={() => onOpen(at.file, at.line)}>{inside}</button> : <code key={i}>{inside}</code>;
-  })}</p>;
+  })}</>;
 }

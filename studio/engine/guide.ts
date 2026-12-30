@@ -7,7 +7,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { appDir, FRAMEWORK } from "./files.ts";
+import { appDir, FRAMEWORK, STUDIO } from "./files.ts";
 import { guidesFor } from "./extensions.ts";
 
 export interface Topic { name: string; title: string; when: string; text: string; /** Files it is about, as globs: "> files: …", its third line. */ files: string[] }
@@ -35,7 +35,7 @@ function below(root: string, app: string, seen = new Set<string>()): string[] {
 export const topicsFor = (root: string, app: string): Topic[] => (process.env.STUDIO_NO_GUIDE ? [] : [
   ...topicsIn(path.join(root, "packages/loopar/guide")),
   // Of an extension: what comes later is what counts, for a topic of the same name.
-  ...guidesFor(app === FRAMEWORK).flatMap((dir) => topicsIn(dir)),
+  ...(app === STUDIO ? [] : guidesFor(app === FRAMEWORK)).flatMap((dir) => topicsIn(dir)),
   ...below(root, app).flatMap((a) => topicsIn(path.join(appDir(root, a), "guide"), `${a}/`)),
 ]);
 

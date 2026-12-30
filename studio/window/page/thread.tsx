@@ -1,14 +1,20 @@
 /** The conversation: what was asked, what it is doing or did, and what waits for you. A detour by the framework goes beside. */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { activityOf, toldOf } from "../../lib/activity.ts";
-import { FRAMEWORK, lasting, nameOf, plural, type Turn } from "./api.ts";
-import { Dialog, Diamond, Icon } from "./pieces.tsx";
+import { useLayoutEffect, useRef, useState } from "react";
+import { failedOf, partsOf, toldOf } from "../../lib/activity.ts";
+import { FRAMEWORK, lasting, nameOf, plural, STUDIO, type Turn } from "./api.ts";
+import { Given } from "./attach.tsx";
+import { Dialog, Diamond, Icon, keep, kept } from "./pieces.tsx";
 import { Kind } from "./tree.tsx";
-import { Words } from "./words.tsx";
+import { Line, Words } from "./words.tsx";
 
 export interface Doing {
-  next: (id: string, what: "approve" | "fix" | "correct", picked?: number[]) => void;
+  next: (id: string, what: "approve" | "fix" | "correct" | "ran", picked?: number[]) => void;
   stop: (id: string) => void;
+  discard: (id: string) => void;
+  /** The command it asked for, in a terminal. */
+  run: (id: string) => void;
+  halt: (term: string) => void;
+  review: (l: Turn["looked"][number]) => void;
   undo: (app: string) => void;
   push: (app: string) => void;
   /** The proposal, side by side. */
@@ -16,6 +22,8 @@ export interface Doing {
   open: (file: string, line: number) => void;
   leave: () => void;
   site: () => void;
+  /** Studio, from its folder. */
+  build: () => void;
   restart: () => void;
 }
 
@@ -26,27 +34,40 @@ const ASKED: Record<string, (t: Turn) => string> = {
 export const linesOf = (l: { from: number; to: number }) => (l.from ? `, line${l.to > l.from ? `s ${l.from} to ${l.to}` : ` ${l.from}`}` : "");
 export const askedOf = (t: Turn) => t.title || ASKED[t.task]?.(t) || t.text;
 
+/** What kind of thing each step was, seen before it is read. */
+const SIGN = { think: "think", read: "file", guide: "book", search: "find", compare: "compare", see: "eye", edit: "pencil", check: "check" } as const;
+/** The steps that say nothing of their kind, of a check: Types, Layers, Tests. */
+const signOf = (kind = "") => SIGN[kind as keyof typeof SIGN] ?? "step";
+
 function Steps({ t }: { t: Turn }) {
   const live = t.status === "running";
   const [open, setOpen] = useState(false);
-  const end = useRef<HTMLOListElement>(null);
-  useEffect(() => { if (live && end.current) end.current.scrollTop = end.current.scrollHeight; }, [t.steps.length, live]);
+  /** Under way, the way it has come is seen or not, as you left it the last time. */
+  const [way, setWay] = useState<boolean>(() => kept("way", false));
   if (!t.steps.length) return null;
   const told = toldOf(t.steps);
-  const row = (s: Turn["steps"][number], i: number) => <li key={i} className={s.state}><span>{s.label}</span>{s.note && <em>{s.note}</em>}{(s.ms ?? 0) >= 1000 && <time>{lasting(s.ms!)}</time>}</li>;
-  // That it thinks is seen while there is nothing else to see.
-  if (live) return <ol className="steps live" ref={end} aria-live="polite">{(told.length ? told : t.steps.slice(-1)).map(row)}</ol>;
-  const text = activityOf(t.steps);
-  if (!text) return null;
+  const row = (s: Turn["steps"][number], i: number) => <li key={i} className={s.state}><Icon name={signOf(s.did?.kind)} /><span>{s.label}</span>{s.note && <em>{s.note}</em>}{(s.ms ?? 0) >= 1000 && <time>{lasting(s.ms!)}</time>}</li>;
+  if (live) {
+    // What it does now, in a line; and over it, what it did before.
+    const now = t.steps.at(-1)!, before = told.filter((s) => s !== now), secs = Date.now() - now.at;
+    const line = <><Icon name={signOf(now.did?.kind)} /><span className="now" aria-live="polite" title={now.label}>{now.label}</span>{secs >= 3000 && <time>{lasting(secs)}</time>}</>;
+    return <div className="going">
+      {way && before.length > 0 && <ol className="steps">{before.map(row)}</ol>}
+      {before.length ? <button className="activity run" aria-expanded={way} title={way ? "Show only what it does now" : "Show all it did"} onClick={() => { setWay(!way); keep("way", !way); }}>{line}{!way && <small>{plural(before.length, "step")} before</small>}<Icon name="chevron" /></button> : <p className="activity run">{line}</p>}
+    </div>;
+  }
+  const parts = partsOf(t.steps), failed = failedOf(t.steps);
+  if (!parts.length) return null;
+  const text = <span className="parts">{parts.map((p, i) => <span key={i}><Icon name={signOf(p.kind)} />{i ? p.text : p.text[0]!.toUpperCase() + p.text.slice(1)}</span>)}{failed > 0 && <span className="bad">{failed} failed</span>}</span>;
   if (told.length === 1 && !told[0]!.note) return <p className="activity" title={told[0]!.label}>{text}</p>;
   return <div className="folded">
-    <button className="activity" aria-expanded={open} onClick={() => setOpen(!open)}><span>{text}</span><Icon name="chevron" /></button>
+    <button className="activity" aria-expanded={open} onClick={() => setOpen(!open)}>{text}<Icon name="chevron" /></button>
     {open && <ol className="steps">{told.map(row)}</ol>}
   </div>;
 }
 
 /** The pages it looked at, as they were. */
-function Looked({ t, root }: { t: Turn; root: string }) {
+function Looked({ t, root, doing }: { t: Turn; root: string; doing: Doing }) {
   const [big, setBig] = useState<Turn["looked"][number] | null>(null);
   if (!t.looked?.length) return null;
   // One beside the other: how it was, and how it is.
@@ -54,19 +75,20 @@ function Looked({ t, root }: { t: Turn; root: string }) {
   const src = (shot: string) => `/api/shot?${new URLSearchParams({ root, name: shot })}`;
   return <>
     <ul className={`looked ${pair ? "pair" : ""}`}>{t.looked.map((l) => <li key={l.shot} className={l.phone ? "phone" : ""}><button title={`${l.at}, as it was`} onClick={() => setBig(l)}><img src={src(l.shot)} alt={`${l.at}, as it was`} loading="lazy" /></button><small className={l.wrong ? "bad" : ""}>{told(l)}{l.wrong > 0 && `, ${plural(l.wrong, "thing")} wrong`}</small></li>)}</ul>
-    {big && <Dialog title={big.at} wide onClose={() => setBig(null)}><img className="big" src={src(big.shot)} alt="" /><div className="acts"><button className="yes" autoFocus onClick={() => setBig(null)}>Close</button></div></Dialog>}
+    {big && <Dialog title={big.at} wide onClose={() => setBig(null)}><img className="big" src={src(big.shot)} alt="" /><div className="acts"><button className="yes" autoFocus onClick={() => setBig(null)}>Close</button>{!big.desk && <button disabled={t.status === "running"} onClick={() => { doing.review(big); setBig(null); }}>Send to review</button>}<small>{big.desk ? "It isn't sent to the model: it has your records." : big.sent ? "The model has seen it." : "The model has read this page, but hasn't seen its picture."}</small></div></Dialog>}
   </>;
 }
 
-function Findings({ t, last, doing }: { t: Turn; last: boolean; doing: Doing }) {
+function Findings({ t, last, files, doing }: { t: Turn; last: boolean; files: string[]; doing: Doing }) {
+  const said = (text: string) => <Line text={text} files={files} onOpen={doing.open} />;
   const list = t.findings!;
   const [on, setOn] = useState(() => new Set(list.flatMap((f, i) => (f.fix && f.level !== "low" ? [i] : []))));
   const flip = (i: number) => setOn((s) => { const n = new Set(s); if (!n.delete(i)) n.add(i); return n; });
   if (!list.length) return null;
   return <>
     <ul className="findings">{list.map((f, i) => <li key={i} className={f.level}>
-      <label>{f.fix && last ? <input type="checkbox" checked={on.has(i)} onChange={() => flip(i)} /> : <i />}<b>{f.title}</b></label>
-      <p>{f.why}</p>
+      <label>{f.fix && last ? <input type="checkbox" checked={on.has(i)} onChange={() => flip(i)} /> : <i />}<b>{said(f.title)}</b></label>
+      <p>{said(f.why)}</p>
       {f.file && <button className="link" onClick={() => doing.open(f.file, f.line)}>{f.file}{f.line ? `:${f.line}` : ""}</button>}
       {!f.fix && <small>It takes a decision of yours, or a change outside this app.</small>}
     </li>)}</ul>
@@ -94,18 +116,29 @@ function Checks({ t, doing }: { t: Turn; doing: Doing }) {
 
 function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   const yes = (label: string, what: "approve" | "correct" = "approve") => <button className="yes" autoFocus onClick={() => doing.next(t.id, what)}>{label}</button>;
+  const discard = <button onClick={() => doing.discard(t.id)}>Discard</button>;
   const no = (label: string) => <button onClick={doing.leave}>{label}</button>;
   if (t.status === "running") return t.task === "update-now" ? null : <div className="acts"><button onClick={() => doing.stop(t.id)}><Icon name="stop" />Stop</button></div>;
   if (t.next) return null;
-  if (t.plan) return <div className="acts">{yes("Make it")}{no("Leave it")}<small>Or say below what to change.</small></div>;
-  if (t.limit) return <div className="acts">{yes("Change it in Loopar")}{no("Leave it")}<small>Then {t.app} goes on by itself.</small></div>;
+  if (t.command) {
+    const { state, term, risky } = t.command;
+    if (t.discarded) return null;
+    if (state === "running") return <div className="acts"><button onClick={() => doing.halt(term!)}><Icon name="stop" />Stop</button><small>It is running in the terminal. When it ends, the assistant goes on.</small></div>;
+    if (state === "done") return <div className="acts"><button className="yes" onClick={() => doing.next(t.id, "ran")}>Go on with what it said</button></div>;
+    return <><div className="acts"><button className="yes" autoFocus={!risky} onClick={() => doing.run(t.id)}><Icon name="play" />Run</button><button onClick={() => doing.discard(t.id)}>Skip</button><small>What it says goes to the model.</small></div></>;
+  }
+  if (t.discarded) return <p className="words">Discarded. Nothing was written.</p>;
+  if (t.plan) return <div className="acts">{yes("Make it")}{discard}<small>Or say below what to change.</small></div>;
+  if (t.limit) return <div className="acts">{yes("Change it in Loopar")}{discard}<small>Then {t.app} goes on by itself.</small></div>;
   if (t.to) return <div className="acts">{yes("Bring it up to date")}{no("Not now")}</div>;
-  if (t.diffs?.length && !t.applied && t.waits) return <div className="acts">{yes("Apply")}{no("Leave it")}<small>Or say below what to change.</small></div>;
+  if (t.diffs?.length && !t.applied && t.waits) return <div className="acts">{yes("Apply")}{discard}<small>Or say below what to change.</small></div>;
   if (t.task === "install" && t.status === "done") return <div className="acts"><button className="yes" onClick={doing.site}>Open it</button></div>;
   if (t.applied && (t.task === "apply" || t.task === "build")) {
     const bad = t.checks?.some((c) => !c.ok);
     return <div className="acts">
-      {bad ? t.corrects && yes("Correct it", "correct") : t.task === "apply" && <button className="yes" onClick={() => doing.push(t.app)}><Icon name="up" />Push</button>}
+      {bad || t.doubt ? t.corrects && yes("Correct it", "correct") : null}
+      {!bad && t.app === STUDIO && <button className="yes" onClick={doing.build}>Build it</button>}
+      {!bad && t.task === "apply" && <button className={t.doubt || t.app === STUDIO ? "" : "yes"} onClick={() => doing.push(t.app)}><Icon name="up" />Push</button>}
       {t.stale && <button onClick={doing.restart}><Icon name="again" />Restart the server</button>}
       <button onClick={() => doing.undo(t.app)}><Icon name="undo" />Undo</button>
     </div>;
@@ -113,20 +146,33 @@ function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   return null;
 }
 
-const kindOf = (t: Turn, last: boolean) => (t.status === "running" ? "live" : t.status === "failed" || t.checks?.some((c) => !c.ok && t.applied) ? "bad" : last && t.waits ? "waits" : "done");
+const ENDED = (c: NonNullable<Turn["command"]>, skipped?: boolean) => (skipped ? "Skipped" : c.state === "running" ? "Running" : c.state !== "done" ? "" : c.stopped ? "Stopped" : c.code ? `Ended with ${c.code}` : "Ended well");
+
+/** What it asks to run, whole, as it is run. */
+function Asked({ t }: { t: Turn }) {
+  const c = t.command!, end = ENDED(c, t.discarded);
+  return <figure className={`command ${c.risky ? "risky" : ""}`}>
+    <pre><code>{c.line}</code></pre>
+    <figcaption>{end ? <b className={c.state === "done" && c.code ? "bad" : ""}>{end}</b> : c.risky && <b className="warn">It may delete, change or send something: read it well.</b>}<span>in {t.app === STUDIO ? "the folder of Studio" : c.root || !t.app || t.app === FRAMEWORK ? "the folder of the Loopar" : `apps/${t.app}`}</span></figcaption>
+  </figure>;
+}
+
+const kindOf = (t: Turn, last: boolean) => (t.status === "running" || (last && t.command?.state === "running") ? "live" : t.status === "failed" || t.checks?.some((c) => !c.ok && t.applied) ? "bad" : last && t.waits ? "waits" : "done");
 
 function One({ t, last, aside, looks, files, root, doing }: { t: Turn; last: boolean; aside: boolean; /** What was in front is told when it changes. */ looks: boolean; /** Those the conversation knows. */ files: string[]; root: string; doing: Doing }) {
   return <article className={`turn ${aside ? "aside" : ""} ${last ? "last" : ""}`}>
     <Diamond kind={kindOf(t, last)} />
     <h3>{aside && <small>In the framework</small>}{askedOf(t)}</h3>
     {t.look && looks && <button className="with" title={t.look.file} onClick={() => doing.open(t.look!.file, t.look!.from)}><Kind path={t.look.file} />{t.look.file.split("/").at(-1)}{linesOf(t.look)}</button>}
+    {!!t.attached?.length && <Given files={t.attached} root={root} />}
     <Steps t={t} />
     {t.error && <p className="bad words">{t.error}</p>}
     {t.status === "stopped" && <p className="words">{t.applied ? "Stopped. What was already written stays: undo it, if you don't want it." : "Stopped. Nothing was written."}</p>}
     {t.answer && <Words text={t.answer} files={files} onOpen={doing.open} />}
-    <Looked t={t} root={root} />
+    {t.command && <Asked t={t} />}
+    <Looked t={t} root={root} doing={doing} />
     {t.plan && <Plan t={t} />}
-    {t.findings && <Findings key={t.id} t={t} last={last} doing={doing} />}
+    {t.findings && <Findings key={t.id} t={t} last={last} files={files} doing={doing} />}
     <Checks t={t} doing={doing} />
     {!!t.list?.length && <ul className="made">{t.list.slice(0, 40).map((x, i) => <li key={i}>{x}</li>)}</ul>}
     {!!t.diffs?.length && <ul className="diffs">{t.diffs.map((d) => <li key={d.path}><button onClick={() => (last && !t.applied ? doing.look(t.id, d.path) : doing.open(d.path, 0))}><Kind path={d.path} /><span>{t.app === FRAMEWORK ? d.path : d.path.replace(`apps/${t.app}/`, "")}</span><ins>+{d.added}</ins>{d.removed > 0 && <del>−{d.removed}</del>}</button></li>)}</ul>}

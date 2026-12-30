@@ -18,6 +18,8 @@ export function toInput(messages: any[]) {
     if (m.role === "system") return [{ role: "developer", content: m.content }];
     if (m.role === "tool") return [{ type: "function_call_output", call_id: m.tool_call_id, output: String(m.content ?? "") }];
     if (m.items) return m.items;
+    // With a picture, in the words of this API.
+    if (Array.isArray(m.content)) return [{ role: m.role, content: m.content.map((c: any) => (c.type === "file" ? { type: "input_file", filename: c.file.filename, file_data: c.file.file_data } : c.type === "image_url" ? { type: "input_image", image_url: c.image_url.url, detail: "auto" } : { type: "input_text", text: c.text })) }];
     return [
       ...(m.content ? [{ role: m.role, content: m.content }] : []),
       ...(m.tool_calls ?? []).map((c: any) => ({ type: "function_call", call_id: c.id, name: c.function.name, arguments: c.function.arguments })),
@@ -59,7 +61,7 @@ export async function readResponses({ model, apiKey, baseURL, params = {} }: Rec
     // Stopped before it was told: about four characters per token.
     const usage: Usage = u
       ? { input: u.input_tokens, output: u.output_tokens, cached: u.input_tokens_details?.cached_tokens ?? 0, written: u.input_tokens_details?.cache_write_tokens ?? 0 }
-      : { input: Math.ceil(JSON.stringify([messages, tools]).length / 4), output: Math.ceil(text.length / 4) };
+      : { input: Math.ceil(JSON.stringify([messages, tools]).replace(/data:[\w.+-]+\/[^"]+/g, "x".repeat(4000)).length / 4), output: Math.ceil(text.length / 4) };
     if (answering) onUsage?.(usage);
   }
   signal?.throwIfAborted();

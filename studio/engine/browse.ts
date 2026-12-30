@@ -1,7 +1,7 @@
 /** The files of an app, or of the framework, for who edits them by hand: what there is, reading one and keeping it. */
 import fs from "node:fs";
 import path from "node:path";
-import { appDir, baseOf, FRAMEWORK, FRAMEWORK_CODE, hashOf, hiddenPart, parses, TEXT, writable } from "./files.ts";
+import { appDir, baseOf, codeOf, FRAMEWORK, hashOf, hiddenPart, isCodeOf, parses, TEXT, whole, writable } from "./files.ts";
 
 const MAX = 2_000_000;
 
@@ -16,7 +16,7 @@ export function filesIn(root: string, app: string) {
       else if (e.isFile() && TEXT.test(e.name)) out.push(rel);
     }
   };
-  for (const dir of app === FRAMEWORK ? FRAMEWORK_CODE : [`apps/${app}`]) if (fs.existsSync(path.join(root, dir))) walk(dir);
+  for (const dir of whole(app) ? codeOf(app) : [`apps/${app}`]) if (fs.existsSync(path.join(root, dir))) { if (TEXT.test(dir)) out.push(dir); else walk(dir); }
   return out.sort();
 }
 
@@ -57,8 +57,7 @@ export async function searchIn(root: string, apps: string[], text: string): Prom
 
 function inside(root: string, app: string, given: string) {
   const rel = path.posix.normalize(given).replace(/^\/+/, "");
-  const roots = app === FRAMEWORK ? FRAMEWORK_CODE.map((d) => `${d}/`) : [baseOf(app)];
-  if (!roots.some((r) => rel.startsWith(r)) || rel.split("/").some(hiddenPart) || !TEXT.test(rel)) throw new Error(`${rel} isn't a file that is opened here.`);
+  if (!(whole(app) ? isCodeOf(app, rel) : rel.startsWith(baseOf(app))) || rel.split("/").some(hiddenPart) || !TEXT.test(rel)) throw new Error(`${rel} isn't a file that is opened here.`);
   const abs = path.join(root, rel);
   if (!fs.existsSync(abs)) throw new Error(`${rel} isn't there any more.`);
   const from = path.relative(fs.realpathSync(appDir(root, app)), fs.realpathSync(abs));

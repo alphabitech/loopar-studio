@@ -23,6 +23,7 @@ Above them, **Machine** is what they share: its CPU, memory and disk, how much o
 | `o` | `loopar open [name]` | Its site, in the browser |
 | `u` | `loopar update [name]` | A backup, the new code and its Bun, and the server on them. If something fails, all goes back |
 | `b` | `loopar boot [name] [--off]` | It starts with the machine, and comes back if it falls |
+| `m` | `loopar studio model` | The model of the assistant: which one, its key and the most it may spend in a month |
 | `n` `+` `-` | `loopar install [folder]`, `add`, `forget` | A new one · one that is here already · off the list |
 | `e` | `loopar studio [name]` | Loopar Studio |
 | | `loopar list [--json]` | The same list, for another program or without a terminal |
@@ -35,7 +36,7 @@ A name is that of its folder; inside the folder it isn't needed. There, any othe
 In the list it is red, with what it said. `a` opens its repair right there, in its panel; `loopar repair` is the same in any terminal:
 
 1. **What can be told without an AI**, and for free: whether something it uses isn't installed, another program has its port, the disk is full, the database doesn't let it in, the machine went off, its apps don't load; and what changed in the last day. Most falls end here, with something to say yes to.
-2. **The assistant**, if that isn't enough and you want it. It reads the error and the code, tells why, and proposes. You can ask it, or have it do it another way. While it works you can look at the others: the list says when it waits for you. It is in the terminal, so it works in a server too. It comes with Loopar Studio, and uses your model.
+2. **The assistant**, if that isn't enough and you want it. It reads the error and the code, tells why, and proposes. You can ask it, or have it do it another way. While it works you can look at the others: the list says when it waits for you. It is in the terminal, so it works in a server too. With room, it is beside the log. It comes with Loopar Studio, and uses your model: `m` chooses it.
 3. **You say yes.** Where it is developed, it writes the change, checks it and starts the server; it can be undone. In production the code isn't touched: it starts it again or goes back to the release of before, and tells what to change where it is developed.
 
 ### Each one, its Bun
@@ -48,17 +49,21 @@ A Loopar says which version it is made for (`packageManager` in its `package.jso
 
 ```shell
 loopar studio          # the first time, it installs it (3 MB)
-loopar studio model    # its model, its key and the most it may spend in a month
+loopar studio model    # or m, in the screen of `loopar`: its model, its key and the most it may spend in a month
 ```
 
 On the left, every Loopar with its apps; in the middle, the site, the code, what it proposes and the log; on the right, the conversation.
 
 | | |
 | --- | --- |
-| your words | A question about the app, or a change to it. If it needs an entity that isn't there, you see that plan first; once it is made, it goes on with the code |
+| your words | A conversation: a question about the app, or a change to it. With no app chosen, about the whole Loopar. If it needs an entity that isn't there, you see that plan first; once it is made, it goes on with the code |
 | `/analyze` | The free checks (types, layers, tests), then a review of the code |
 | `/repair` | Why it broke, and the change that fixes it, with the server down too |
 | `/new` | A new app: you see its plan, change it in your words, and it is made in the site |
+
+When it needs to run something (the tests, a script), it shows you the command: it runs in the terminal of the window if you press Run, and it goes on with what it said.
+
+Studio can work on itself too: built from its repository (`bun run build`), its folder is one more of the list. What you approve is tried with its own checks and tests, and is used once you press Build and open it again.
 
 Nothing is written until you approve it, and only inside the app. Each piece of work is its own process: it goes on if you close the window.
 
@@ -95,6 +100,8 @@ commands/*.md      # /name, > what it does, and what is asked, with $ARGS where 
 ```
 
 `loopar studio extend ./mine` leaves it where it is and links it, to go on writing it; `loopar studio extend owner/repo` brings it with your git, so a private one works too, and again brings it up to date. `loopar studio extend --remove name` takes it away.
+
+**Its terminals.** `Ctrl+`` ` ``, or its button, opens them (with Shift, over all the window) under what is being looked at: a shell in the folder of the app, with your own settings and the Bun of its Loopar first, and that Loopar's own terminal. Hidden, or with the page loaded again, what runs in them goes on; closing Studio ends it. With a text selected, *Ask about it* takes it to the conversation: the assistant sees nothing else of them.
 
 **The framework.** With an extension that says `"framework": true`, each Loopar in development that is a repository has `framework` above its apps, to be asked and changed as one more: only `packages/`, `apps/loopar/`, `bin/` and `test/`, with its types, its layers and the tests of what changed. And when an app can't go on because of something of Loopar, it stops and says what; you may have that changed first, and then it goes back to the app and goes on by itself. Without one, the framework is only read. `loopar studio model` or Model, in the window, may give it a model of its own.
 

@@ -41,6 +41,7 @@ export async function repair(root: string, name: string, face: Face, { yes = fal
   if (face.alone) { say(`\nWhat is left is in its code. In a terminal, the assistant reads it and proposes how to put it right:  loopar repair ${name}`); return 1; }
   if (studioHere() && !said && !await saysYes(face, "Have the assistant read its code? It uses your model.", [{ key: "y", label: "Yes, read it" }, { key: "n", label: "No" }])) return 1;
   if (!await withStudio(face, "What is left is in its code. Loopar Studio brings an assistant that reads it, tells what happens and proposes how to put it right.")) return 1;
+  if (face.model && !await face.model()) { say("Without a model there is no assistant. Nothing was changed."); return 1; }
   const report = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "loopar-")), "report");
   fs.writeFileSync(report, `${said ? `The user says that this fails: ${said}\n\n` : ""}${inWords(d)}`, { mode: 0o600 });
   try { await plugin(face, ["repair", root, report, ...(d.app ? [d.app] : [])]); }

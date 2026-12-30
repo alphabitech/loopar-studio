@@ -1,7 +1,7 @@
 /** The files of an app, and the editor. What has errors isn't kept: they are told, and it stays here as you wrote it. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FRAMEWORK, get, plural, post, Refused } from "./api.ts";
+import { FRAMEWORK, get, plural, post, Refused, STUDIO } from "./api.ts";
 import { shell } from "./shell.ts";
 import type { Question } from "./dialogs.tsx";
 import { Icon } from "./pieces.tsx";
@@ -49,7 +49,7 @@ export function Code({ root, app, locked, place, shown, slot, onShow, changed, s
   };
   const box = useRef<HTMLDivElement>(null), ed = useRef<any>(null), views = useRef(new Map<string, any>()), ready = useRef("");
   const cur = open.find((o) => o.path === now);
-  const base = app === FRAMEWORK ? "" : `apps/${app}/`;
+  const base = app === FRAMEWORK || app === STUDIO ? "" : `apps/${app}/`;
 
   const list = useCallback(() => { get<{ files: string[]; marks: Marks }>("files", { root, app }).then((r) => { setFiles(r.files); setMarks(r.marks); }, onError); }, [root, app]);
   const listed = !!slot;

@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { part } from "../lib/source-reader.ts";
+import { toldCommand } from "./command.ts";
 import { thread, type Session } from "./session.ts";
 
 /** What a conversation did with a file, the least first. */
@@ -45,6 +46,8 @@ export function since(of: Session, turns: Session[], app: string) {
   const one = (t: Session) => {
     if (t.task === "apply" && t.app === app) return t.applied ? `- What you proposed was written. ${short(t.answer || t.error, 500)}` : `- What you proposed could not be written: ${short(t.error, 500)}`;
     if (t.task === "build") return `- It was made: ${(t.list ?? []).join(", ")}. ${short(t.answer || t.error, 500)}`;
+    if (t.command) return `- ${t.discarded || t.command.state === "waiting" ? `You asked the user to run \`${t.command.line}\`, and they didn't.` : t.command.state === "running" ? `\`${t.command.line}\` is still running.` : toldCommand(t.command)}`;
+    if (t.discarded) return `- The user: "${short(wordsOf(t), 300)}". What you proposed for it was discarded: the user doesn't want it.`;
     return `- ${t.app !== app ? "(In another part) " : ""}The user: "${short(wordsOf(t), 300)}". Answered: ${short(t.answer || t.error, 1500)}${wrote(t)}`;
   };
   return [

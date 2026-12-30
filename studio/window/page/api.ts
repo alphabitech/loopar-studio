@@ -11,13 +11,16 @@ export type Turn = Omit<Session, "changes" | "given"> & { waits: boolean; correc
 export interface Brief { id: string; app: string; apps: string[]; /** The files it knew, and the most it did with each. */ files: Record<string, Use>; task: string; title: string; status: Session["status"]; at: number; summary: string; waits: boolean; applied: boolean; failed: number }
 export interface Loopar {
   path: string; name: string; folder: string; gone: boolean; error: string; busy: string; version: string; mode: "development" | "production" | null; locked: boolean; port: number | null; sites: Site[];
-  server: { status: string; since: number | null; crashes: number; cpu: number | null; rss: number } | null; behind: number; framework: boolean; clashes: string[];
+  server: { status: string; since: number | null; crashes: number; cpu: number | null; rss: number } | null; behind: number; framework: boolean; clashes: string[]; /** It is the folder of Studio itself. */ studio: boolean;
 }
-export interface State { version: string; loopars: Loopar[]; preview: number; model: { label: string; framework: string } | null; spent: number; monthly: number; commands: [string, string][]; extensions: string[]; machine: Turn | null }
+/** Its name, what it does, and if it is of working on Loopar itself. */
+export type Command = [string, string, boolean?];
+export interface State { version: string; loopars: Loopar[]; preview: number; model: { label: string; framework: string } | null; spent: number; monthly: number; commands: Command[]; extensions: string[]; machine: Turn | null }
 export interface Pushing { files: (ChangedFile & { on: boolean })[]; version: VersionState; bump: "none" | "patch" | "minor"; remote: string; ahead: number; behind: number; who: Who; secrets: string[]; versions: { patch: string | null; minor: string | null }; message: string }
 export interface ModelConfig { use: string; monthly: number; framework?: string; other?: { label: string; model: string; baseURL: string; price: { input: number; output: number } }; has: string[]; presets: { id: string; label: string; provider: string; key: string; price: { input: number; output: number } }[]; opensFramework: boolean }
 
 export const FRAMEWORK = "loopar";
+export const STUDIO = "@studio";
 export const MACHINE = "@machine";
 
 export class Refused extends Error { declare code: string; constructor(message: string, code = "") { super(message); this.code = code; } }
@@ -31,7 +34,7 @@ async function answer(r: Response) {
 const gone = () => { throw new Refused("Studio isn't answering. Open the window again: loopar studio", "GONE"); };
 
 export const get = <T>(what: string, q: Record<string, string> = {}): Promise<T> => fetch(`/api/${what}?${new URLSearchParams(q)}`).catch(gone).then(answer);
-export const post = <T>(what: string, body: unknown = {}): Promise<T> => fetch(`/api/${what}`, { method: "POST", headers: { "content-type": "application/json", "x-studio": "1" }, body: JSON.stringify(body) }).catch(gone).then(answer);
+export const post = <T>(what: string, /** A file goes as it is. */ body: unknown = {}): Promise<T> => fetch(`/api/${what}`, { method: "POST", headers: { "content-type": body instanceof Blob ? "application/octet-stream" : "application/json", "x-studio": "1" }, body: body instanceof Blob ? body : JSON.stringify(body) }).catch(gone).then(answer);
 
 export const money = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 export function ago(at: number) {
@@ -45,4 +48,4 @@ export function lasting(ms: number) {
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** With its port, when it isn't the usual one. */
 export const hostOf = (s: Site) => { try { return new URL(s.url).host; } catch { return s.domain; } };
-export const nameOf = (app: string) => (app === FRAMEWORK ? "framework" : app);
+export const nameOf = (app: string) => (app === FRAMEWORK ? "framework" : app === STUDIO ? "Studio" : app);

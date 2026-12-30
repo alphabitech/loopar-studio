@@ -7,7 +7,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { appDir, FRAMEWORK, installerOf } from "./files.ts";
+import { appDir, FRAMEWORK, installerOf, STUDIO, whole } from "./files.ts";
 import { call } from "./loopar.ts";
 
 export interface AppInfo {
@@ -96,7 +96,7 @@ export interface VersionState { committed: string | null; current: string | null
 /** The version committed and the one on disk, and whether an entity changed (sites only migrate with a new version). */
 export async function versionState(root: string, app: string, files: ChangedFile[]): Promise<VersionState> {
   // The framework's is raised where it is published (App Manager).
-  if (app === FRAMEWORK) return { committed: null, current: null, entities: false };
+  if (whole(app)) return { committed: null, current: null, entities: false };
   const committed = versionIn(await git(appDir(root, app), ["show", "HEAD:installer.json"]).catch(() => null));
   return { committed, current: versionIn(installer(root, app)), entities: files.some((f) => /(^|\/)entities\/.*\.def\.ts$/.test(f.path)) };
 }
@@ -153,7 +153,7 @@ export const remoteOf = async (root: string, app: string) => (await quiet(git(ap
 /** Who signs and pushes: the account Loopar has for that repository, else this machine's git. */
 export async function whoPushes(root: string, app: string): Promise<Who> {
   let note = "";
-  try {
+  if (app !== STUDIO) try {
     const { account } = await call(root, "account", { app }, { timeoutMs: 8000 });
     if (account) return { by: "loopar", name: account.author.name, email: account.author.email, account: account.name };
     note = "Loopar has no Git account for it";

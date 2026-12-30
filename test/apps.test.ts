@@ -220,3 +220,17 @@ test("of the log only what went wrong, without keys", () => {
   const start = (d: number) => `2026-12-0${d} 10:00:00.000: [supervisor] started`;
   assert.deepEqual(recent({ out: [start(1), start(2), start(3), start(4)], err: ["2026-12-01 10:00:01.000: Error: old", "  of that day", "2026-12-02 10:00:01.000: Error: this", "  and its detail"] }), ["Error: this", "  and its detail"]);
 });
+
+test("the model is told without its key, and what is wrong changes nothing", async () => {
+  const { modelInfo, setModel } = await import("../studio/engine/model.ts"), before = readConfig();
+  try {
+    writeConfig({ ...before, use: "", keys: {}, framework: undefined });
+    assert.throws(() => setModel({ use: "pro", monthly: 10 }), /Paste its key/);
+    assert.throws(() => setModel({ use: "pro", monthly: "a lot", apiKey: "sk-12345678" }), /amount/);
+    assert.equal(modelInfo().ready, null);
+    const told = setModel({ use: "pro", monthly: "10", apiKey: " sk-12345678 " });
+    assert.deepEqual([told.ready, told.monthly, told.has, JSON.stringify(told).includes("sk-12345678")], ["DeepSeek V4 Pro", 10, ["deepseek"], false]);
+    // Of the same provider: its key is here already.
+    assert.equal(setModel({ use: "flash", monthly: 5 }).ready, "DeepSeek Flash");
+  } finally { writeConfig(before); }
+});

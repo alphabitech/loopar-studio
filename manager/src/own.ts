@@ -57,7 +57,7 @@ export async function putStudio(dir: string) {
 }
 
 /** `newer`: only if what is published is another version. */
-async function bringStudio(newer = false) {
+export async function bringStudio(newer = false) {
   const name = "loopar-studio.tar.gz";
   const ask = async (file: string) => {
     const r = await fetch(`${STUDIO}/${file}`, { signal: AbortSignal.timeout(10 * 60_000) }).catch((e) => { throw new No(`Loopar Studio can't be reached: ${e.message}`); });

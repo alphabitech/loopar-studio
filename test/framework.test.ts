@@ -49,6 +49,7 @@ test("an extension is texts: added from a folder, read, and taken away without t
   assert.throws(() => extend("not a thing"), /neither a folder/);
   extend(EXT); extend(EXT);
   assert.deepEqual(extensions().map((e) => [e.name, e.framework, e.linked]), [["inside", true, true]]);
+  assert.equal(commands()[0]!.framework, true);
   assert.equal(asked(commands()[0]!, "the lists"), "Tidy the lists and nothing else.");
   remove("inside");
   assert.deepEqual([extensions(), fs.existsSync(path.join(EXT, "extension.json"))], [[], true]);
@@ -101,4 +102,14 @@ test("an app stops at the framework, it is changed first, and the app goes on wi
 test("it may have a model of its own", () => {
   const c = { ...readConfig(), framework: "pro", keys: { other: "a-key", deepseek: "b-key" } };
   assert.deepEqual([chosen(c)?.model, chosen(c, "gym")?.model, chosen(c, "loopar")?.model], ["fake", "fake", "deepseek-v4-pro"]);
+});
+
+test("from an app, what changed in the framework is seen where it is", async () => {
+  extend(EXT);
+  const asks = async (args: any) => { it.says = [uses("what_changed", args), { content: "Seen." }]; await run("change", "gym", "What changed in Loopar?"); return JSON.parse(String(it.heard[1].messages.at(-1).content)); };
+  put("apps/gym/.git/HEAD", "");
+  put(LIST, "export const LIMIT = 77;\n");
+  assert.match((await asks({ path: "packages/loopar" })).status, /core\/list\.ts/);
+  assert.match((await asks({ path: LIST })).diff, /LIMIT = 77/);
+  assert.match((await asks({ path: "packages/nothing.ts" })).error, /There is no packages\/nothing\.ts in the framework/);
 });

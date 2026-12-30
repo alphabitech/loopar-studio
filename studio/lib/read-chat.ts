@@ -79,7 +79,7 @@ export async function readChat({ model, apiKey, baseURL, params = {} }: Record<s
   } finally {
     clearTimeout(timer);
     // Stopped or not told: about four characters per token.
-    const size = (v: unknown) => Math.ceil(JSON.stringify(v ?? []).replace(/data:image[^"]+/g, PICTURE).length / 4);
+    const size = (v: unknown) => Math.ceil(JSON.stringify(v ?? []).replace(/data:[\w.+-]+\/[^"]+/g, PICTURE).length / 4);
     if (answering) onUsage?.(usage ?? { input: size(messages) + size(tools), output: size([message, calls]) });
   }
   // The stream of an aborted request just ends.

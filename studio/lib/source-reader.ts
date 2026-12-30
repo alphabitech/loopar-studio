@@ -14,7 +14,10 @@ const MAX_FOUND = 60;
 const MAX_FILE = 2_000_000;
 /** Asked each time: the bench goes to it once it is running. */
 const rootOf = () => process.cwd();
-const ROOTS = ["apps", "packages", "bin", "test"];
+/** Of a Loopar or, in the folder of Studio itself, of it. */
+const itself = () => !fs.existsSync(path.join(rootOf(), "packages")) && fs.existsSync(path.join(rootOf(), "studio/index.ts"));
+const rootsOf = () => (itself() ? ["manager", "studio", "bin", "test", "bench", "README.md", "CLAUDE.md"] : ["apps", "packages", "bin", "test"]);
+const starts = () => rootsOf().map((r) => (r.includes(".") ? r : `${r}/`)).join(", ").replace(/, ([^,]+)$/, " or $1");
 /** Where a search looks when it isn't told: what an app is made with. */
 const USUAL = ["apps", "packages/loopar"];
 const CODE = /\.(ts|tsx|js|jsx|css)$/;
@@ -54,7 +57,7 @@ export function withoutNumbers(text: string) {
 /** The absolute path of a code file or folder, or null when it isn't one that is read. */
 function locate(given: unknown): string | null {
   const relative = path.posix.normalize(String(given ?? "").trim().replace(/^\/+/, "").replace(/\/+$/, ""));
-  const root = ROOTS.find((r) => relative === r || relative.startsWith(`${r}/`));
+  const ROOTS = rootsOf(), root = ROOTS.find((r) => relative === r || relative.startsWith(`${r}/`));
   if (!root || relative.slice(root.length).split("/").some((p) => p && hidden(p))) return null;
   const file = path.join(rootOf(), relative);
   try {
@@ -68,13 +71,13 @@ function locate(given: unknown): string | null {
 
 export function readSource(given: unknown, from?: unknown) {
   const file = locate(given);
-  if (!file) return { error: "There is no code file there. Paths start with apps/, packages/, bin/ or test/; search_code finds them." };
+  if (!file) return { error: `There is no code file there. Paths start with ${starts()}; search_code finds them.` };
   if (fs.statSync(file).isDirectory()) {
     const entries = fs.readdirSync(file, { withFileTypes: true })
       .filter((e) => !hidden(e.name) && (e.isDirectory() || CODE.test(e.name)));
     return { folder: entries.slice(0, 300).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort(), ...(entries.length > 300 ? { more: entries.length - 300 } : {}) };
   }
-  if (!CODE.test(file)) return { error: "Only code files can be read." };
+  if (!CODE.test(file) && !rootsOf().includes(path.basename(file))) return { error: "Only code files can be read." };
   return part(fs.readFileSync(file, "utf8"), from);
 }
 
@@ -89,11 +92,11 @@ async function* codeIn(dir: string): AsyncGenerator<string> {
 }
 
 /** Where a text is in the code, as `file:line: text`; case doesn't matter. */
-export async function searchCode(query: unknown, folder?: unknown, usual = USUAL) {
+export async function searchCode(query: unknown, folder?: unknown, usual = itself() ? rootsOf().filter((r) => !r.includes(".")) : USUAL) {
   const wanted = String(query ?? "").trim().toLowerCase();
   if (wanted.length < 3) return { error: "Search for at least 3 characters." };
   const start = folder ? locate(folder) : null;
-  if (folder && !start) return { error: "There is no code folder there. Paths start with apps/, packages/, bin/ or test/." };
+  if (folder && !start) return { error: `There is no code folder there. Paths start with ${starts()}.` };
   const found: string[] = [];
   let total = 0;
   const look = async (file: string) => {

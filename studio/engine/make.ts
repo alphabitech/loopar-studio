@@ -3,6 +3,7 @@
  * its own desk assistant says it (../loopar/contract.ts, build-*). Here is
  * the conversation, with the model and the limit of Studio.
  */
+import { MOST as ATTACHED, toldAttached } from "./attached.ts";
 import type { Kit, PlanView } from "../loopar/contract.ts";
 import { converse, model, type Tool } from "./chat.ts";
 import { hashOf, keepUndo } from "./files.ts";
@@ -42,6 +43,7 @@ async function plan(w: Work, text: string, into: { app: string; ask: string } | 
     ...(news.length ? [{ role: "user", content: `[Note of the application, since then:\n${news.join("\n")}]` }] : []),
     ...(before && !was ? [{ role: "user", content: `[Note of the application, what came before: the user asked for "${before.text}". ${before.plan ? `You proposed this plan, not built yet: ${JSON.stringify(before.plan.plan).slice(0, 60_000)}` : `You answered: ${before.answer.slice(0, 4000)}`}]` }] : []),
     { role: "user", content: text || `I want a new app. (The user gave no detail: ask, in ${language()}, what it is for.)` },
+    ...toldAttached(w.root, (was || !before ? w.s.attached ?? [] : [...(before.attached ?? []), ...(w.s.attached ?? [])]).slice(-ATTACHED)),
   ];
   const kept: Kept = { app: app ?? "", model: by, base, start: [], topics: [], files: {}, list: [], draft: [], messages };
   w.step("Thinking about it", "run", "", { kind: "think" });

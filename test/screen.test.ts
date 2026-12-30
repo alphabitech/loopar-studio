@@ -101,22 +101,28 @@ test("the screen: in any size nothing is wider nor taller than it, and what can 
   const some = [one("a-name-that-is-really-long-for-a-folder", { state: "on", production: true, news: true, server: { status: "online", pid: 1, startedAt: Date.now() - 90_000, rss: 300 * 1024 ** 2 } }), one("fallen", { state: "fallen", asks: true, words: "TypeError: x\nat y", server: { ...fell(15), pid: null } }), one("gone", { state: "gone" })];
   const all = [...some, ...Array.from({ length: 30 }, (_, i) => one(`n${i}`))];
   const part = { used: 19 * 1024 ** 3, total: 32 * 1024 ** 3 }, shared: View["shared"] = { is: { name: "h".repeat(60), what: "macOS · arm64", uptime: 1e9, cpu: 28, cpus: 10, load: 1.2, mem: part, swap: part }, disk: { used: 95, total: 100 }, fronts: [{ port: 80, loopars: ["a", "b"], others: [], hidden: false }, { port: 443, loopars: [], others: [], hidden: true }], clashes: [{ now: true, text: "a and b ".repeat(30) }, { now: false, text: "c and d ".repeat(20) }] };
-  const v = (more: Partial<View> = {}): View => ({ all, shared, at: 0, tab: "log", inside: false, talk: null, log: Array.from({ length: 100 }, (_, i) => ({ at: "2026-12-27 10:00:00.000", err: false, text: `\x1b[31mline ${i}\x1b[2J ${"y".repeat(200)}` })), up: 0, ask: null, input: null, keys: false, message: null, pressed: "", ...more });
+  const v = (more: Partial<View> = {}): View => ({ all, shared, at: 0, tab: "log", inside: false, talk: null, log: Array.from({ length: 100 }, (_, i) => ({ at: "2026-12-27 10:00:00.000", err: false, text: `\x1b[31mline ${i}\x1b[2J ${"y".repeat(200)}` })), up: 0, ask: null, input: null, form: null, keys: false, message: null, pressed: "", ...more });
   const talk = (more: Partial<Talk>): Partial<View> => ({ tab: "repair", inside: true, talk: { title: "Repair", items: [{ kind: "check", name: "its server", ok: true, text: "x ".repeat(90) }, { kind: "text", as: "what", text: "y ".repeat(90) }, { kind: "diff", file: "f".repeat(90), added: 1, removed: 1, created: false, lines: Array.from({ length: 60 }, () => ({ t: "+", s: "z".repeat(150) })) }], question: null, at: 0, input: "", stops: true, over: false, up: null, from: 2, ...more } });
   const asks = { options: [{ key: "y", label: "Write it, and start the server" }, { key: "q", label: "Leave it here" }], write: "Ask it something, or say how to do it another way" };
-  const views: Partial<View>[] = [{}, { at: -1 }, { at: -1, all: some }, { at: -1, all: [], shared: { is: null, disk: null, fronts: [], clashes: [] } }, { all: some }, { at: 1 }, { at: 2 }, { at: 32 }, { inside: true, up: 7 }, { keys: true }, { ask: { title: "Stop it?", text: "Stop it? ".repeat(20) } }, { input: { title: "Add", label: "Its folder:", value: "z".repeat(200) } }, { message: { text: "a\nb".repeat(60), bad: true } }, { all: [] },
+  const ai = { ready: "A model", use: "a", has: ["x"], monthly: 15, spent: 3, presets: [{ id: "a", label: "A model", provider: "One", key: "x", price: { input: 1, output: 2 } }] };
+  const form = { title: "The model", at: 0, note: "n ".repeat(120), error: "", busy: false, fields: [{ id: "use", label: "Model ".repeat(9), value: "a", options: ["a", "b", "other"].map((id) => ({ id, label: `Model ${id}`, more: "m ".repeat(40) })) }, ...["Name", "Address", "Its id", "$ it reads", "$ it writes", "API key", "$ a month"].map((label) => ({ id: label, label, value: label === "API key" ? "sk-secret" : "", secret: label === "API key", hint: "h ".repeat(50) }))] };
+  const views: Partial<View>[] = [{}, { at: -1 }, { at: -1, all: some }, { at: -1, all: [], shared: { is: null, disk: null, fronts: [], clashes: [] } }, { all: some }, { at: 1 }, { at: 2 }, { at: 32 }, { inside: true, up: 7 }, { keys: true }, { ask: { title: "Stop it?", text: "Stop it? ".repeat(20) } }, { input: { title: "Add", label: "Its folder:", value: "z".repeat(200) } }, { message: { text: "a\nb".repeat(60), bad: true } }, { all: [] }, { form }, { form: { ...form, at: 7, error: "What? ".repeat(30) } }, { at: -1, shared: { ...shared, ai } }, { at: -1, shared: { ...shared, ai: null } },
     talk({}), talk({ over: true, up: 5 }), talk({ question: asks }), talk({ question: { ...asks, secret: true, text: "What? ".repeat(20) }, input: "w".repeat(200) })];
   for (const [w, h] of [[140, 44], [120, 34], [80, 24], [60, 20], [44, 14]] as const) for (const more of views) {
     const { rows, regions } = frame(v(more), w, h);
-    expect([w, h, Object.keys(more), rows.length <= h, rows.every((r) => displayWidth(stripAnsi(r)) <= w), regions.every((r) => r.x2 <= w && r.y2 <= h), rows.join("").includes("\x1b[2J")]).toEqual([w, h, Object.keys(more), true, true, true, false]);
+    expect([w, h, Object.keys(more), regions.filter((r) => r.x2 > w || r.y2 > h), rows.length <= h, rows.every((r) => displayWidth(stripAnsi(r)) <= w), regions.every((r) => r.x2 <= w && r.y2 <= h), rows.join("").includes("\x1b[2J")]).toEqual([w, h, Object.keys(more), [], true, true, true, false]);
   }
   const plain = (more: Partial<View>) => frame(v(more), 120, 40).rows.map(stripAnsi);
   // What is long is seen from its beginning, and what was fine is told together.
   expect(plain(talk({ question: asks })).some((r) => r.includes("ffff"))).toBe(true);
   expect(plain(talk({ up: 1e6 })).join("\n")).toContain("✓ Fine: its server");
   expect(plain(talk({ question: { options: [], write: "Its key", secret: true }, input: "sk-1234" })).join("")).not.toContain("sk-1234");
+  expect(plain({ form }).join("")).not.toContain("sk-secret");
+  // With room, the assistant is beside the log; without it, in its place.
+  const beside = (w: number) => { const f = frame(v(talk({ question: asks })), w, 40); return [f.side > 0, f.rows.some((r) => stripAnsi(r).includes("line 99")), f.rows.some((r) => stripAnsi(r).includes("ffff"))]; };
+  expect([beside(140), beside(90)]).toEqual([[true, true, true], [false, false, true]]);
   const does = (at: number) => frame(v({ at, all: some }), 120, 40).regions.map((r) => r.action).filter((a) => !a.startsWith("one-"));
-  expect(does(-1)).toEqual(["install", "keys", "quit", "all", "none"]);
+  expect(does(-1)).toEqual(["install", "keys", "quit", "all", "none", "model"]);
   expect(does(0)).toEqual(expect.arrayContaining(["console", "power", "restart", "open", "update", "repair", "install", "quit"]));
   expect(does(1)).not.toContain("open");
   expect(does(2)).toEqual(["install", "keys", "quit", "forget"]);

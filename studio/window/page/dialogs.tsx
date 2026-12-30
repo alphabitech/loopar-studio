@@ -42,7 +42,7 @@ export function Another({ onClose, onStarted, onAdded }: { onClose: () => void; 
   return <Dialog title="Another Loopar" onClose={onClose}>
     <div className="pick" role="group" aria-label="Which"><button aria-pressed={!mine} onClick={() => { setMine(false); setError(""); }}>Install a new one</button><button aria-pressed={mine} onClick={() => { setMine(true); setError(""); }}>One that is here already</button></div>
     <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      {mine ? <Field label="Its folder" note="Each one adds itself when its server starts."><input value={there} onChange={(e) => setThere(e.target.value)} spellCheck={false} /></Field> : <>
+      {mine ? <Field label="Its folder" note="Each one adds itself when its server starts. The folder of Loopar Studio can be opened too, to work on it."><input value={there} onChange={(e) => setThere(e.target.value)} spellCheck={false} /></Field> : <>
         <Field label="In which folder"><input value={dir} onChange={(e) => setDir(e.target.value)} spellCheck={false} /></Field>
         <Field label="Its port" note={door ? "Another one has this machine's port 80, so it answers on its own." : ""}><input inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} /></Field>
         <p className="fine">It is brought with git, with all it uses and the Bun it asks for, and started. It takes a few minutes.</p></>}

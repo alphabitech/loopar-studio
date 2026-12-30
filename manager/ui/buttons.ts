@@ -50,28 +50,31 @@ export function head(left: string[], buttons: Button[], { x, y, width, tall, pre
 }
 
 /** A bar where something is written; its end, when it is long. */
-export function field(value: string, w: number, hint = "", secret = false) {
+export function field(value: string, w: number, hint = "", secret = false, on = true) {
   const text = secret ? "•".repeat([...value].length) : value, room = Math.max(1, w - 4), shown = displayWidth(text) > room ? `…${[...text].slice(-(room - 1)).join("")}` : text;
   const rest = Math.max(0, w - 4 - displayWidth(shown)), said = value ? "" : [...hint].slice(0, Math.max(0, rest - 1)).join("");
-  return `\x1b[48;5;236;97m ${A.primary}›\x1b[97m ${shown}\x1b[7m \x1b[27m${said ? `\x1b[90m ${said}` : ""}${" ".repeat(Math.max(0, rest - (said ? said.length + 1 : 0)))}${A.reset}`;
+  return `\x1b[48;5;236;97m ${A.primary}›\x1b[97m ${shown}${on ? "\x1b[7m \x1b[27m" : " "}${said ? `\x1b[90m ${said}` : ""}${" ".repeat(Math.max(0, rest - (said ? said.length + 1 : 0)))}${A.reset}`;
 }
 
-export interface Box { title: string; border: string; body?: string; keys?: [string, string][]; input?: string; buttons: Button[]; hint: string }
+export interface Box { title: string; border: string; body?: string; keys?: [string, string][]; input?: string; /** Lines of its own, and what is pressed in each. */ lines?: { text: string; action?: string }[]; buttons: Button[]; hint: string }
 
 /** A box over all, that is dimmed: only it can be pressed. */
 export function over(rows: string[], box: Box, width: number, height: number, pressed: string, regions: Region[]) {
   regions.length = 0;
-  const w = Math.min(width - 2, box.keys ? 78 : 64), inner = w - 4, content = [""];
+  const w = Math.min(width - 2, box.keys || box.lines ? 78 : 64), inner = w - 4, content = [""];
   if (box.body) for (const l of wrap(box.body, inner)) content.push(`${A.bold}${l}${A.reset}`);
   if (box.keys) {
     const two = inner >= 60, col = two ? Math.floor(inner / 2) : inner, half = two ? Math.ceil(box.keys.length / 2) : box.keys.length;
     const cell = (k?: [string, string]) => (k ? padCells(`${A.primary}${padCells(k[0], 7)}${A.reset} ${[...k[1]].slice(0, col - 9).join("")}`, col) : "");
     for (let i = 0; i < half; i++) content.push(cell(box.keys[i]) + (two ? cell(box.keys[half + i]) : ""));
   }
+  const own = content.length;
+  if (box.lines) content.push(...box.lines.map((l) => l.text));
   if (box.input !== undefined) content.push("", field(box.input, inner));
   content.push("");
   const tall = content.length + 7 <= height, at = content.length, dry = buttonRow(box.buttons, { x: 1, y: 1, tall, max: inner }), lead = Math.max(0, Math.floor((inner - dry.width) / 2));
   const x0 = Math.max(0, Math.floor((width - w) / 2)), y0 = Math.max(0, Math.floor((height - (content.length + dry.rows.length + 4)) / 2));
+  box.lines?.forEach((l, i) => { if (l.action) regions.push({ x1: x0 + 3, x2: x0 + w - 2, y1: y0 + 2 + own + i, y2: y0 + 2 + own + i, action: l.action }); });
   if (box.buttons.length) content.push(...buttonRow(box.buttons, { x: x0 + 3 + lead, y: y0 + 2 + at, tall, max: inner, pressed, regions }).rows.map((r) => " ".repeat(lead) + r), "");
   content.push(`${" ".repeat(Math.max(0, Math.floor((inner - cells(box.hint)) / 2)))}${A.dim}${box.hint}${A.reset}`);
   const lines = [`${box.border}╭─ ${A.reset}${A.bold}${box.title}${A.reset}${box.border} ${"─".repeat(Math.max(0, w - 5 - displayWidth(box.title)))}╮${A.reset}`, ...content.map((c) => `${box.border}│${A.reset} ${padCells(c, inner)} ${box.border}│${A.reset}`), `${box.border}╰${"─".repeat(w - 2)}╯${A.reset}`];

@@ -7,7 +7,7 @@ import { planLacking, TASKS as MAKING } from "./make.ts";
 import { TASKS as INSTALLS } from "./install.ts";
 
 const TASKS: Record<Task, (w: Work) => Promise<void>> = { ...ON_APPS, ...MAKING, ...INSTALLS };
-const WITH_AI: Task[] = ["analyze", "explain", "repair", "change", "new"];
+const WITH_AI: Task[] = ["analyze", "explain", "repair", "change", "talk", "new"];
 
 /** `on`: what goes on by itself after it starts here, whoever is looking: nobody, the terminal or the window. */
 export async function work(root: string, s: Session, signal: AbortSignal, on = false) {

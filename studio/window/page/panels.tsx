@@ -1,6 +1,6 @@
 /** What is at the right, besides the code: the site, what it proposes, what goes up and the log. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { get, hostOf, plural, post, Refused, type Loopar, type Pushing, type Turn } from "./api.ts";
+import { get, hostOf, lasting, plural, post, Refused, type Loopar, type Pushing, type Turn } from "./api.ts";
 import { Diff } from "./code.tsx";
 import { Icon, Splitter } from "./pieces.tsx";
 import { Kind } from "./tree.tsx";
@@ -10,7 +10,7 @@ import { Wrap } from "./wrap.tsx";
 
 const WIDTHS = { Computer: 0, Tablet: 834, Phone: 390 } as const;
 
-export function Preview({ loopar, stamp, onPower }: { loopar: Loopar; stamp: number; onPower: (what: string) => void }) {
+export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want: { name: string; at: number } | null; stamp: number; onPower: (what: string) => void }) {
   const sites = loopar.sites.filter((s) => s.on);
   const [site, setSite] = useState(() => (sites.find((s) => s.controlPlane) ?? sites[0])?.name ?? "");
   /** Where it is shown, once this site is the one that is shown there. */
@@ -22,6 +22,7 @@ export function Preview({ loopar, stamp, onPower }: { loopar: Loopar; stamp: num
   const up = loopar.server?.status === "online";
   const s = sites.find((x) => x.name === site) ?? sites[0];
   useEffect(() => { setWay(is.current); if (s && up) void post<{ url: string }>("preview", { root: loopar.path, site: s.name }).then((r) => setAt({ url: r.url, site: s.name }), () => setAt({ url: "", site: "" })); }, [loopar.path, s?.name, up]);
+  useEffect(() => { if (want && sites.some((x) => x.name === want.name)) setSite(want.name); }, [want]);
   const go = (to: string) => { is.current = to; if (frame.current) frame.current.src = `${at.url}${to}`; };
   const reload = () => go(is.current);
   useEffect(() => {
@@ -43,6 +44,19 @@ export function Preview({ loopar, stamp, onPower }: { loopar: Loopar; stamp: num
     </header>
     <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} aria-label={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}</div>
   </div>;
+}
+
+// ─── its server ──────────────────────────────────────────────────────────────
+
+export function Server({ l, onPower, onSee }: { l: Loopar; onPower: (what: string) => void; onSee: (site: string) => void }) {
+  const s = l.server, up = s?.status === "online";
+  return <div className="server"><div>
+    <h2><i className={`lamp ${l.busy ? "busy" : s?.status ?? "off"}`} />{l.busy ? `It is ${l.busy}` : up ? "Running" : s?.status === "errored" ? "It doesn't start" : "Stopped"}</h2>
+    <p>{[up && s!.since && `for ${lasting(Date.now() - s!.since)}`, l.port && `on port ${l.port}`, l.mode === "production" ? "in production" : "in development", up && s!.rss && `${Math.round(s!.rss / 1024 ** 2)} MB`, s?.crashes && `after ${plural(s.crashes, "crash", "crashes")}`, s?.status === "errored" && "its log says why"].filter(Boolean).join(", ")}</p>
+    <div className="acts">{up ? <><button disabled={!!l.busy} onClick={() => onPower("restart")}><Icon name="again" />Restart</button><button disabled={!!l.busy} onClick={() => onPower("stop")}><Icon name="stop" />Stop</button></> : <button className="yes" disabled={!!l.busy} onClick={() => onPower("start")}><Icon name="play" />Start</button>}</div>
+    {[...l.clashes, l.error].filter(Boolean).map((x) => <p key={x} className="note">{x.split("\n")[0]}</p>)}
+    {l.sites.length > 0 && <><h4>Sites</h4><ul className="sites">{l.sites.map((x) => <li key={x.name}><i className={`lamp ${x.on && up ? "online" : "off"}`} />{x.on && up ? <button title="See it here" onClick={() => onSee(x.name)}>{x.name}</button> : <span>{x.name}</span>}{x.on ? <a href={x.url} target="_blank" rel="noreferrer" title="Open it in the browser">{hostOf(x)}<Icon name="out" /></a> : <small>off</small>}</li>)}</ul></>}
+  </div></div>;
 }
 
 // ─── what it proposes ────────────────────────────────────────────────────────

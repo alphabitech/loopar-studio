@@ -9,10 +9,10 @@ const DID: Record<Use, string> = { changed: "Changed it", proposed: "Proposed a 
 const last = (file: string) => file.split("/").at(-1)!;
 
 export function Row({ b, file = "", onOpen, onRemove }: { b: Brief; file?: string; onOpen: (id: string) => void; onRemove?: (b: Brief) => void }) {
-  const did = file ? b.files[file] : undefined, changed = Object.values(b.files).filter((u) => u === "changed").length;
+  const did = file ? b.files[file] : undefined, changed = Object.values(b.files).filter((u) => u === "changed").length, date = new Date(b.at);
   const more = did ? DID[did] : onRemove && changed ? `Changed ${plural(changed, "file")}` : "";
   return <li>
-    <button onClick={() => onOpen(b.id)} title={titleOf(b)}><Diamond kind={b.status === "running" ? "live" : b.status === "failed" || b.failed ? "bad" : b.waits ? "waits" : "done"} /><span>{titleOf(b)}{more && <small>{more}</small>}</span><time>{ago(b.at)}</time></button>
+    <button onClick={() => onOpen(b.id)} title={titleOf(b)}><Diamond kind={b.status === "running" ? "live" : b.status === "failed" || b.failed ? "bad" : b.waits ? "waits" : "done"} /><span>{titleOf(b)}{more && <small>{more}</small>}</span><time dateTime={date.toISOString()} title={date.toLocaleString()}>{ago(b.at)} · {date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></button>
     {onRemove && b.status !== "running" && <button className="remove" aria-label={`Delete "${titleOf(b)}"`} title="Delete it" onClick={() => onRemove(b)}><Icon name="trash" /></button>}
   </li>;
 }

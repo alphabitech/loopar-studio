@@ -16,7 +16,7 @@ import path from "node:path";
 import { home } from "../loopar/instances.ts";
 import { cleanEnv } from "./loopar.ts";
 
-export interface Command { name: string; what: string; text: string; extension: string }
+export interface Command { name: string; what: string; text: string; extension: string; /** It is of working on Loopar itself, whatever is chosen. */ framework: boolean }
 export interface Extension { name: string; description: string; framework: boolean; dir: string; /** A folder of yours, not a copy. */ linked: boolean; commands: Command[] }
 
 const base = () => path.join(home(), "extensions");
@@ -31,7 +31,7 @@ function readOne(dir: string): Extension {
   const commands = texts(path.join(dir, "commands")).flatMap((file): Command[] => {
     const text = fs.readFileSync(file, "utf8").slice(0, 20_000);
     const m = /^# (\/[a-z][a-z0-9-]*)\n+> (.+)\n+([\s\S]+)/.exec(text);
-    return m ? [{ name: m[1]!, what: m[2]!.trim(), text: m[3]!.trim(), extension: said.name }] : [];
+    return m ? [{ name: m[1]!, what: m[2]!.trim(), text: m[3]!.trim(), extension: said.name, framework: said.framework === true }] : [];
   });
   return { name: said.name, description: String(said.description || ""), framework: said.framework === true, dir, linked: false, commands };
 }

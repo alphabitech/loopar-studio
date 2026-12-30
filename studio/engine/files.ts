@@ -7,14 +7,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { diffLines, type DiffLine } from "../lib/diff-lines.ts";
 import { withoutNumbers } from "../lib/source-reader.ts";
-import { home } from "../loopar/instances.ts";
+import { home, isStudio } from "../loopar/instances.ts";
 import { frameworkOpen } from "./extensions.ts";
 import { call } from "./loopar.ts";
 
 /** Instead of a Loopar's folder: work that is of none yet (installing one). */
 export const MACHINE = "@machine";
-/** Where Studio keeps what it does in a Loopar: with it, and out of its git. */
-export const studioDir = (root: string) => (root === MACHINE ? path.join(home(), "studio") : path.join(root, ".loopar/studio"));
+/** Where Studio keeps what it does in a Loopar: with it, and out of its git. Of itself, apart: its repository is public. */
+export const studioDir = (root: string) => (root === MACHINE ? path.join(home(), "studio") : isStudio(root) ? path.join(home(), "studio-itself") : path.join(root, ".loopar/studio"));
 const undoDir = (root: string) => path.join(studioDir(root), "undo");
 
 export const TEXT = /\.(ts|tsx|js|jsx|css|json|md)$/;
@@ -25,33 +25,44 @@ export const FRAMEWORK = "loopar";
 /** The code of the framework. Everything else there is of whoever uses it: sites, settings, other apps. */
 export const FRAMEWORK_CODE = ["packages", "apps/loopar", "bin", "test"];
 
+/** Studio itself, in its own folder (itself.ts): the only thing there is there. */
+export const STUDIO = "@studio";
+const STUDIO_CODE = ["manager", "studio", "bin", "test", "bench", "README.md", "CLAUDE.md"];
+/** What is worked on is the repository of the folder, and not an app in it. */
+export const whole = (app: string) => app === FRAMEWORK || app === STUDIO;
+/** Its folders and files. */
+export const codeOf = (app: string) => (app === STUDIO ? STUDIO_CODE : FRAMEWORK_CODE);
+export const isCodeOf = (app: string, rel: string) => codeOf(app).some((d) => rel === d || rel.startsWith(`${d}/`));
+
 export interface Change { path: string; before: string | null; after: string }
 export interface FileDiff { path: string; added: number; removed: number; created: boolean; lines: DiffLine[] }
 
 /** To know whether a file is still as it was. */
 export const hashOf = (text: string) => new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 16);
 
-export const appDir = (root: string, app: string) => (app === FRAMEWORK ? root : path.join(root, "apps", app));
+export const appDir = (root: string, app: string) => (whole(app) ? root : path.join(root, "apps", app));
 /** How its files start, from the root. */
-export const baseOf = (app: string) => (app === FRAMEWORK ? "" : `apps/${app}/`);
+export const baseOf = (app: string) => (whole(app) ? "" : `apps/${app}/`);
 export const installerOf = (root: string, app: string) => path.join(root, "apps", app, "installer.json");
 
 /** The absolute path of a file of `app` Studio may write; throws with the reason otherwise. */
 export function writable(root: string, app: string, given: unknown): { rel: string; abs: string } {
   const rel = path.posix.normalize(String(given ?? "").trim().replace(/^\/+/, ""));
-  const base = app === FRAMEWORK ? FRAMEWORK_CODE.map((d) => `${d}/`).find((d) => rel.startsWith(d)) : baseOf(app);
+  // A file that is named by itself has nothing under it.
+  const base = whole(app) ? codeOf(app).map((d) => (TEXT.test(d) ? d : `${d}/`)).find((d) => (d.endsWith("/") ? rel.startsWith(d) : rel === d)) : baseOf(app);
   if (app === FRAMEWORK && !frameworkOpen()) throw new Error("Loopar itself is only changed where its extension is (loopar studio extend).");
   if (app === FRAMEWORK && !base) throw new Error(`${rel} isn't of the framework: only ${FRAMEWORK_CODE.join("/, ")}/ can be changed here. An app is changed on its own.`);
+  if (app === STUDIO && !base) throw new Error(`${rel} can't be changed here: only ${STUDIO_CODE.join(", ")}.`);
   if (!base || !rel.startsWith(base)) throw new Error(`Only files of apps/${app}/ can be changed, not ${rel}. What the framework or another app does wrong is told to the user, not changed.`);
-  const inside = rel.slice(base.length).split("/");
-  if (/(^|\/)package\.json$/.test(rel) && app === FRAMEWORK) throw new Error("What the framework depends on isn't changed from here: tell the user.");
+  const inside = (base === rel ? rel : rel.slice(base.length)).split("/");
+  if (/(^|\/)package\.json$/.test(rel) && whole(app)) throw new Error("What it depends on isn't changed from here: tell the user.");
   if (/^apps\/[^/]+\/installer\.json$/.test(rel)) throw new Error("installer.json is written by Loopar: it isn't changed by hand.");
   if (inside.some(hiddenPart) || !TEXT.test(rel)) throw new Error(`${rel} isn't a file that can be changed here.`);
   const abs = path.join(root, rel);
   // A link may not lead out of the app: the nearest folder that exists decides.
   let real = abs;
   while (!fs.existsSync(real)) real = path.dirname(real);
-  const from = path.relative(fs.realpathSync(path.join(root, base)), fs.realpathSync(real));
+  const from = path.relative(fs.realpathSync(path.join(root, base.endsWith("/") ? base : ".")), fs.realpathSync(real));
   if (from.startsWith("..") || path.isAbsolute(from)) throw new Error(`${rel} is outside the app.`);
   return { rel, abs };
 }

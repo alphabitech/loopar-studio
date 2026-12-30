@@ -3,6 +3,8 @@
  * apart from the terminal and from the server, and tells how it goes in a
  * file: the terminal reads it, now or after being closed and opened again.
  */
+import type { Attached } from "./attached.ts";
+import type { Command } from "./command.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -15,12 +17,12 @@ const dirOf = (root: string) => path.join(studioDir(root), "sessions");
 /** What is remembered of each Loopar. */
 const KEEP = 300;
 
-export type Task = "analyze" | "explain" | "repair" | "change" | "apply" | "new" | "build" | "install" | "update" | "update-now";
+export type Task = "analyze" | "explain" | "repair" | "change" | "talk" | "apply" | "new" | "build" | "install" | "update" | "update-now";
 /** What a step was, for it to be told once it is done: `think` is nothing to be told. `of`: the files, the words, the page. */
 export interface Did { kind: "think" | "read" | "guide" | "search" | "compare" | "see" | "edit" | "check"; of?: string }
 export interface Step { label: string; state: "run" | "ok" | "warn" | "fail"; note?: string; at: number; ms?: number; did?: Did }
 /** A page it looked at, with its picture (site.ts). */
-export interface Looked { at: string; shot: string; wrong: number; phone: boolean; /** As it was, before writing. */ before?: boolean }
+export interface Looked { at: string; shot: string; wrong: number; phone: boolean; /** As it was, before writing. */ before?: boolean; /** Of the desk: it has records, and it is only for the user. */ desk?: boolean; /** The model saw it too. */ sent?: boolean }
 /** What was checked: what Loopar checks, and the page where the change shows. */
 export type Check = Omit<CheckResult, "name"> & { name: CheckResult["name"] | "page" };
 export interface Finding { title: string; why: string; file: string; line: number; level: "high" | "medium" | "low"; fix: boolean }
@@ -40,6 +42,10 @@ export interface Session {
   steps: Step[];
   /** What was open in front of who asked, and what of it was selected (`from` 0: nothing). */
   look: { file: string; from: number; to: number; text: string; unsaved: boolean; /** Why the editor didn't save it. */ errors?: string } | null;
+  /** The files the user gave with it. */
+  attached?: Attached[];
+  /** A picture that goes with what is asked: the file of one it took. */
+  picture?: string;
   /** The files it read. */
   seen: string[];
   /** What it says: an answer, or what happened. */
@@ -72,6 +78,12 @@ export interface Session {
   see: string;
   looked: Looked[];
   applied: boolean;
+  /** What it asks the user to run (command.ts). */
+  command?: Command | null;
+  /** After writing it: what looks wrong in the page and didn't before. */
+  doubt?: string;
+  /** What it proposed isn't wanted. */
+  discarded?: boolean;
   /** The server was down and it was started. */
   started: boolean;
   /** The server still runs what there was before it. */

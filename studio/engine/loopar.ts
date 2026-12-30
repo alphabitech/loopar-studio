@@ -8,9 +8,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { keptBun } from "../loopar/instances.ts";
+import { isStudio, keptBun } from "../loopar/instances.ts";
 import { APART } from "../../manager/src/bun.ts";
 import { lastWords, portFree } from "../../manager/src/loopar.ts";
+import { aboutItself } from "./itself.ts";
 import type { About, Ops, Reply, SupervisorStats } from "../loopar/contract.ts";
 
 /** Made for use (bin/pack.ts): all of it is in one file, with its page beside. */
@@ -151,6 +152,7 @@ export const logFiles = (root: string, name = CORE) => ({ out: path.join(root, "
 
 /** What it is. One too old to be asked: what its files say. */
 export async function about(root: string): Promise<About> {
+  if (isStudio(root)) return aboutItself(root);
   try { return await call(root, "about", {}, { timeoutMs: 15_000 }); }
   catch (e: any) {
     if (e.code !== "OLD" && e.code !== "BROKEN") throw e;
@@ -167,6 +169,28 @@ export async function about(root: string): Promise<About> {
       sites: names.map((name) => { const c = json(`sites/${name}/config.json`); const domain = c.domain || `${name}.localhost`; return { name, domain, url: `${/(^|\.)localhost$/.test(domain) ? "http" : "https"}://${domain}`, on: c.status === "active", controlPlane: c.controlPlane === true }; }),
     };
   }
+}
+
+/** Where the pages of an app are: in the sites that have it. */
+export interface Home { site: string; /** The domain that shows its website, when the site has several. */ domain: string; /** Its website is the one that is seen there. */ sure: boolean }
+export interface Homes { website: boolean; homes: Home[] }
+
+/** The sites where an app is installed, first those that show its website; null when it isn't known. */
+export function homesOf(root: string, app: string): Homes | null {
+  const json = (f: string) => { try { return JSON.parse(fs.readFileSync(path.join(root, f), "utf8")); } catch { return null; } };
+  const website = (a: string) => { const all = json(`apps/${a}/installer.json`)?.documents ?? {}; return Object.keys(all).some((k) => k.startsWith("App:") && Number(all[k]?.has_website) === 1); };
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  let known = false;
+  const homes: Home[] = [], its = website(app);
+  for (const f of fs.globSync("sites/*/config/installed-apps.json", { cwd: root })) {
+    const all = json(f), site = f.split(path.sep)[1]!;
+    if (!all) continue;
+    known = true;
+    if (!Object.keys(all).some((a) => same(a, app))) continue;
+    const domain = Object.entries(json(`sites/${site}/config.json`)?.sites ?? {}).find(([, a]) => same(String(a), app))?.[0] ?? "";
+    homes.push({ site, domain, sure: !!domain || (its && !Object.keys(all).some((a) => !same(a, app) && website(a))) });
+  }
+  return known ? { website: its, homes: homes.sort((a, b) => Number(b.sure) - Number(a.sure)) } : null;
 }
 
 /** Until its port answers anything. */

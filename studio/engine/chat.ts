@@ -3,6 +3,7 @@
  * draft, and ends with words or by calling a tool that ends it. Every turn is
  * counted before the next one: at the limit it stops.
  */
+import fs from "node:fs";
 import { readChat, dropped } from "../lib/read-chat.ts";
 import { readResponses, speaksResponses } from "../lib/read-responses.ts";
 import { lighten } from "./kept.ts";
@@ -13,6 +14,18 @@ const MAX_TURNS = 40;
 /** All it may read in one task, about 120,000 tokens. */
 const MAX_READ = 480_000;
 const MAX_RESULT = 40_000;
+
+/** In what a tool gives: a picture for the model to see, by its file. It isn't told in words. */
+export const PICTURE = Symbol("picture");
+/** Kept by its file, that is what the conversation weighs; sent whole. One that is gone leaves its words. */
+export const pictured = (file: string, words: string) => ({ role: "user", content: words, picture: file });
+const sent = (messages: any[]) => messages.map((m) => {
+  if (!m.picture && !m.file) return m;
+  let data = "";
+  try { data = fs.readFileSync(m.picture ?? m.file).toString("base64"); } catch { /* taken away, with the old ones */ }
+  const url = `data:${m.type ?? "image/jpeg"};base64,${data}`;
+  return { role: m.role, content: data ? [{ type: "text", text: m.content }, m.picture ? { type: "image_url", image_url: { url } } : { type: "file", file: { filename: m.name, file_data: url } }] : m.content };
+});
 
 export interface Tool {
   spec: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
@@ -56,13 +69,14 @@ export async function converse({ app, task, messages, tools, signal, onStep, onC
       guard();
       try {
         return await ask(m, {
-          messages, tools: tools.map((t) => t.spec), signal, counted,
+          messages: sent(messages), tools: tools.map((t) => t.spec), signal, counted,
           onUsage: (usage) => { const cost = costOf(m.price, usage); spent += cost; noteSpend({ app, task, model: m.model, usage, cost }); onCost(cost); },
         });
       } catch (e: any) {
         signal?.throwIfAborted();
         if (counted && e?.status === 400 && /stream_options|include_usage/i.test(String(e?.message))) { counted = false; continue; }
         if (attempt < 3 && dropped(e)) continue;
+        if (e?.status >= 400 && e.status < 500 && messages.some((x) => x.picture || x.file) && /image|vision|modal|unknown variant|\bfile|content.{0,20}(type|string)/i.test(String(e?.message))) throw new Error(`${m.label} doesn't take ${messages.some((x) => x.file) ? "this kind of file" : "pictures"}. Choose one that does in Model, or start a new conversation without it.\nIt said: ${String(e.message).slice(0, 300)}`);
         // More than this model takes: what it read first goes.
         if (!lighter && (e?.status === 400 || e?.status === 413) && /context.{0,30}(length|window|limit)|too (long|large|many tokens)|maximum.{0,30}tokens/i.test(String(e?.message)) && lighten(messages, 40_000)) { lighter = true; continue; }
         if (e?.status === 401 || e?.status === 403) throw new Error(`${m.provider} doesn't accept the key. Give it again in Model, or with  loopar studio model.`);
@@ -82,6 +96,7 @@ export async function converse({ app, task, messages, tools, signal, onStep, onC
       if (!nudged && n < 3 && words.length < 400 && /\b(let me|i'll|i will|voy a|déjame)\b/i.test(words)) { nudged = true; messages.push({ role: "user", content: "[Note of the application: go on. Use the tools, or answer.]" }); continue; }
       return words;
     }
+    const pictures: any[] = [];
     for (const call of message.tool_calls as any[]) {
       const t = tools.find((x) => x.spec.function.name === call.function?.name);
       let result: unknown;
@@ -100,11 +115,15 @@ export async function converse({ app, task, messages, tools, signal, onStep, onC
         result = { error: String(e?.message || e) };
       }
       if (ended) { messages.push({ role: "tool", tool_call_id: call.id, content: "Shown to the user." }); onTurn?.(); return ""; }
+      const picture = (result as any)?.[PICTURE];
+      if (picture) pictures.push(picture);
       let text = JSON.stringify(result ?? null);
       if (text.length > MAX_RESULT) text = `${text.slice(0, MAX_RESULT)}… [cut: ${text.length - MAX_RESULT} characters more that you have not seen]`;
       read += text.length;
       messages.push({ role: "tool", tool_call_id: call.id, content: text });
     }
+    // After all the results: nothing may go between them.
+    messages.push(...pictures);
     onTurn?.();
     if (n === MAX_TURNS - 4) messages.push({ role: "user", content: "[Note of the application: a few turns are left. End now with what you have.]" });
   }

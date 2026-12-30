@@ -15,6 +15,11 @@ const TEXT_SECRETS: [RegExp, string][] = [
   [/\$argon2[a-z]*\$[^\s'"]+/g, REDACTED],
   [/\$2[aby]\$\d{2}\$[./\w]{53}/g, REDACTED],
   [/\b(?:sk|rk)_(?:live|test)_[\w]{8,}/g, REDACTED],
+  [/\b(?:sk|xai|gsk|key)-[\w-]{20,}/g, REDACTED],
+  [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[\w-]{30,}|\bxox[abposr]-[\w-]{10,}|\bwhsec_\w{16,}/g, REDACTED],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED],
+  // Of an address with who enters: mysql://root:…@host
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*:)[^\s@/"']+(?=@)/gi, '$1[redacted]'],
   [/\b(?:ghp|gho|ghu|ghs)_[\w]{20,}|\bgithub_pat_[\w]{20,}/g, REDACTED],
 ];
 

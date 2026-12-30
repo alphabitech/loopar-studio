@@ -11,6 +11,8 @@ import { short } from "../src/home.ts";
 import { broken, type Seen } from "../src/look.ts";
 import { buttonRow, cells, field, head, isTall, key, over, pill, type Button, type Color, type Region } from "./buttons.ts";
 import { cut, fmtBytes, fmtDur, padCells, paintLog, wrap } from "./draw.ts";
+import type { Assistant } from "../src/assistant.ts";
+import { formBox, type Form } from "./form.ts";
 import type { Clash, Front, Machine, Part } from "../src/machine.ts";
 import { talkLines } from "./talk.ts";
 import { A, clipLine, displayWidth, onlyColors, PRIMARY_BG, stripAnsi } from "./term.ts";
@@ -37,7 +39,7 @@ export interface Talk {
 }
 
 /** What all of them share. */
-export interface Shared { is: Machine | null; disk: Part | null; fronts: Front[]; clashes: Clash[] }
+export interface Shared { is: Machine | null; disk: Part | null; fronts: Front[]; clashes: Clash[]; /** The model of the assistant; null: Loopar Studio, that brings it, isn't here. */ ai?: Assistant | null }
 
 export interface View {
   all: One[];
@@ -53,6 +55,7 @@ export interface View {
   up: number;
   ask: { text: string; title: string } | null;
   input: { label: string; title: string; value: string } | null;
+  form: Form | null;
   keys: boolean;
   message: { text: string; bad: boolean } | null;
   pressed: string;
@@ -64,7 +67,7 @@ export const WORKING = "working";
 export const KEYS: [string, string][] = [
   ["↑ ↓", "choose a Loopar, or the machine"], ["Enter", "go into its terminal"], ["→ ←", "to the panel, and back"],
   ["s", "start it, or stop it"], ["r", "restart it"], ["a", "repair, with the assistant"], ["l", "its log"], ["o", "open its site"],
-  ["e", "its apps, in Loopar Studio"], ["u", "bring it up to date"], ["b", "on with the machine, or not"],
+  ["e", "its apps, in Loopar Studio"], ["u", "bring it up to date"], ["b", "have it start with the machine, or not"], ["m", "the model of the assistant"],
   ["n", "a new one"], ["+", "add one that is here"], ["-", "take it off the list"], ["S  X", "start all, stop all"], ["q", "quit: what runs goes on"],
 ];
 
@@ -103,6 +106,7 @@ function railOf(v: View, w: number, height: number, regions: Region[]): string[]
   return rows;
 }
 
+const dollars = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 const share = (p: Part) => (p.total ? (p.used / p.total) * 100 : 0);
 /** What has to be known of the machine, in a few words. */
 const worry = (s: Shared) => (s.clashes.some((c) => c.now) ? "two of them are in the same port" : s.disk && share(s.disk) >= 90 ? `its disk is at ${Math.round(share(s.disk))}%` : "");
@@ -117,6 +121,10 @@ function sharedRows(v: View, width: number, room: number, y: number, x: number, 
   if (is) row("memory", share(is.mem), of(is.mem));
   if (is?.swap) row("swap", share(is.swap), of(is.swap));
   if (disk) row("disk", share(disk), `${of(disk)} · ${fmtBytes(disk.total - disk.used)} free`);
+  const { ai } = v.shared, at = y + out.length;
+  if (ai?.ready) row("model", ai.monthly ? (ai.spent / ai.monthly) * 100 : 0, `${ai.ready} · ${dollars(ai.spent)} of ${dollars(ai.monthly)} this month`);
+  else if (ai !== undefined) out.push(`${A.dim}${"model".padEnd(8)}${A.reset}${A.yellow}none yet${A.reset}${A.dim}: the assistant that repairs works with one of yours${A.reset}`);
+  if (ai !== undefined) regions.push({ x1: x, x2: x + width - 1, y1: at, y2: at, action: "model" });
 
   const ports = [title("PORTS")];
   for (const f of fronts) {
@@ -163,7 +171,7 @@ function questionRows(t: Talk, inside: boolean, { x, y, width, pressed, regions 
 }
 
 /** `up`: how far back it is seen, once it is known how much there is. */
-export function frame(v: View, width: number, height: number): { rows: string[]; regions: Region[]; up: number } {
+export function frame(v: View, width: number, height: number): { rows: string[]; regions: Region[]; up: number; /** Where the panel at the side begins; 0: there is none. */ side: number } {
   const regions: Region[] = [], one = v.all[v.at], tall = isTall(height);
   // In a row, the name has its state beside it.
   const longest = Math.max(7, ...v.all.map((l) => l.name.length)), rowed = !tall || v.all.length * 4 + 3 > height - 10;
@@ -171,12 +179,12 @@ export function frame(v: View, width: number, height: number): { rows: string[];
   const rail = railOf(v, w, height, regions), panel: string[] = [], put = (...lines: string[]) => { for (const l of lines) panel.push(clipLine(l, pw)); };
   const hr = (text = "") => `${A.gray}${text ? `── ${text} ` : ""}${"─".repeat(Math.max(0, pw - (text ? displayWidth(text) + 4 : 0)))}${A.reset}`;
   const at = () => panel.length + 1, area = { x, width: pw, pressed: v.pressed, regions };
-  let up = v.up, hint = "";
+  let up = v.up, hint = "", side = 0;
 
   if (v.at < 0) {
     const { is } = v.shared, on = v.all.filter((l) => l.state === "on").length, bad = worry(v.shared), off = v.all.some((l) => ["off", "cut", "fallen"].includes(l.state));
     put(...head([`${A.bold}MACHINE${A.reset}  ${pill(` ${on} of ${v.all.length} on `, on ? "green" : "gray")}`, is ? `${A.dim}${cut(is.name, 24)} · ${is.what} · up ${fmtDur(is.uptime)}${A.reset}` : "", bad ? `${A.yellow}⚠ ${bad}${A.reset}` : `${A.dim}What all of them share${A.reset}`], [
-      { label: key("▶ ", "S", "tart all"), color: "green", action: "all", off: !off }, { label: `■ Stop all ${key("", "X")}`, color: "yellow", action: "none", off: !on },
+      { label: key("▶ ", "S", "tart all"), color: "green", action: "all", off: !off }, { label: `■ Stop all ${key("", "X")}`, color: "yellow", action: "none", off: !on }, { label: key("✦ ", "M", "odel"), color: "primary", action: "model" },
     ], { ...area, y: at(), tall }), hr(), "");
     put(...sharedRows(v, pw, height - panel.length - 2, at(), x, regions));
     panel.length = Math.min(panel.length, Math.max(0, height - 2));
@@ -210,23 +218,41 @@ export function frame(v: View, width: number, height: number): { rows: string[];
         { label: key("↑ ", "U", "pdate"), color: one.news ? "magenta" : "dark", action: "update" }, { label: `${key("", "B", "oot")} ${one.boot ? "on" : "off"}`, color: "dark", action: "boot" },
       ], { ...area, y: at(), tall: false }));
     }
-    const t = v.tab === "repair" ? v.talk : null, asked = t?.question ? questionRows(t, v.inside, { ...area, y: 1, regions: [] }).length + 1 : 0, room = Math.max(1, height - panel.length - 2 - asked - 1);
-    put("");
-    if (t) {
-      const { lines, at: starts } = talkLines(t.items, pw), most = Math.max(0, lines.length - room);
+    const t = v.tab === "repair" ? v.talk : null, top = panel.length, high = Math.max(0, height - 2 - top);
+    const logRows = (w: number, room: number) => {
+      const end = Math.max(0, v.log.length - v.up), lines = v.log.slice(Math.max(0, end - room), end);
+      if (!lines.length && one.state !== "gone") return [`${A.dim}It hasn't said anything yet.${A.reset}`];
+      return lines.map((l) => { const said = onlyColors(l.text), c = paintLog(stripAnsi(said)); return clipLine(`${A.dim}${l.at.slice(11, 19).padEnd(8)}${A.reset} ${c}${c ? stripAnsi(said) : said}${A.reset}`, w); });
+    };
+    /** What is told, and under it what it asks: a column of its own, `room` tall. */
+    const talkRows = (t: Talk, w: number, room: number, x: number, y: number) => {
+      const asked = t.question ? questionRows(t, v.inside, { x, width: w, pressed: v.pressed, y: 1, regions: [] }).length + 1 : 0, seen = Math.max(1, room - asked);
+      const { lines, at: starts } = talkLines(t.items, w), most = Math.max(0, lines.length - seen);
       // Longer than what fits: from its beginning, since it is read downwards.
-      up = Math.min(most, t.up ?? Math.max(0, lines.length - (starts[t.from] ?? lines.length) - room));
-      put(...lines.slice(Math.max(0, lines.length - up - room), lines.length - up));
-    } else if (v.tab === "log") {
-      const end = Math.max(0, v.log.length - up), lines = v.log.slice(Math.max(0, end - room), end);
-      if (!lines.length && one.state !== "gone") put(`${A.dim}It hasn't said anything yet.${A.reset}`);
-      for (const l of lines) { const said = onlyColors(l.text), c = paintLog(stripAnsi(said)); put(`${A.dim}${l.at.slice(11, 19).padEnd(8)}${A.reset} ${c}${c ? stripAnsi(said) : said}${A.reset}`); }
+      up = Math.min(most, t.up ?? Math.max(0, lines.length - (starts[t.from] ?? lines.length) - seen));
+      const out = lines.slice(Math.max(0, lines.length - up - seen), lines.length - up);
+      while (out.length < room - asked) out.push("");
+      // In a short terminal, what doesn't fit isn't there to be pressed either.
+      out.length = Math.max(0, room - asked);
+      if (t.question) out.push("", ...questionRows(t, v.inside, { x, width: w, pressed: v.pressed, y: y + out.length + 1, regions }));
+      return out;
+    };
+    if (t && one.version && pw >= 90) {
+      // With room, beside its log: what happens is seen while it is put right.
+      const sw = Math.max(46, Math.round(pw * 0.55)), lw = pw - sw - 3, sx = x + lw + 3, { ai } = v.shared;
+      side = sx;
+      const what = t.question ? pill(" it asks you ", "white") : t.over ? pill(" done ", "gray") : pill(" ◐ working ", "yellow");
+      const bar = head([`${A.bold}${(t.title === "Repair" ? "Assistant" : t.title).toUpperCase()}${A.reset}  ${what}`], [{ label: key("✕ Hide ", "l"), color: "dark", action: "log" }], { x: sx, y: top + 2, width: sw, tall: false, pressed: v.pressed, regions });
+      const right = ["", ...bar, t.title === "Repair" && ai?.ready ? `${A.dim}${ai.ready} · ${dollars(ai.spent)} of ${dollars(ai.monthly)} this month${A.reset}` : "", ""];
+      right.push(...talkRows(t, sw, high - right.length, sx, top + 1 + right.length));
+      const left = ["", ...logRows(lw, high - 1)], line = v.inside ? A.primary : A.gray;
+      for (let i = 0; i < high; i++) put(`${padCells(clipLine(left[i] ?? "", lw), lw)} ${line}│${A.reset} ${clipLine(right[i] ?? "", sw)}`);
+    } else {
+      put("");
+      put(...(t ? talkRows(t, pw, high - 1, x, top + 2) : v.tab === "log" ? logRows(pw, high - 1) : []));
     }
-    while (panel.length < height - 2 - asked) put("");
-    // In a short terminal, what doesn't fit isn't there to be pressed either.
-    panel.length = Math.max(0, height - 2 - asked);
-    for (let i = regions.length; i--;) if (regions[i]!.x1 >= x && regions[i]!.y2 > panel.length) regions.splice(i, 1);
-    if (t?.question) { put(""); put(...questionRows(t, v.inside, { ...area, y: at() })); }
+    panel.length = Math.min(panel.length, Math.max(0, height - 2));
+    for (let i = regions.length; i--;) if (regions[i]!.x1 >= x && regions[i]!.y2 > height - 2) regions.splice(i, 1);
 
     const q = t?.question;
     hint = !v.inside ? `↑↓ choose · ⏎ enter · ${runs || one.state === "falling" ? "s stop · r restart" : "s start"} · ${q ? "→ answer it" : bad ? "a repair" : "→ panel"} · l log · e Studio · n new`
@@ -241,6 +267,7 @@ export function frame(v: View, width: number, height: number): { rows: string[];
   const rows = Array.from({ length: height }, (_, i) => clipLine(`${padCells(rail[i] ?? "", w + 2)}${line}│${A.reset} ${panel[i] ?? ""}`, width));
   if (v.keys) over(rows, { title: "Keys", border: A.primary, keys: KEYS, buttons: [], hint: "Esc / Enter / ? close" }, width, height, v.pressed, regions);
   else if (v.ask) over(rows, { title: v.ask.title, border: A.yellow, body: v.ask.text, buttons: [{ label: key("✓ ", "Y", "es"), color: "green", action: "yes" }, { label: key("✗ ", "N", "o"), color: "red", action: "no" }], hint: "Y yes · N / Esc no" }, width, height, v.pressed, regions);
+  else if (v.form) over(rows, formBox(v.form, width, height), width, height, v.pressed, regions);
   else if (v.input) over(rows, { title: v.input.title, border: A.primary, body: v.input.label, input: v.input.value, buttons: [{ label: "✓ Go on", color: "green", action: "yes" }, { label: "Cancel", color: "gray", action: "no" }], hint: "Enter go on · Esc cancel" }, width, height, v.pressed, regions);
-  return { rows, regions, up };
+  return { rows, regions, up, side };
 }

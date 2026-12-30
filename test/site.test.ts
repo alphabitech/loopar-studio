@@ -47,6 +47,27 @@ test.if(BROWSER)("a page of the desk tells its errors and labels, and not its re
   await expect(look(p.ROOT, { path: "/", site: "none" }, { shot })).rejects.toThrow(/no site "none".*web, dev/);
 }, 60_000);
 
+test("the pages of an app are seen only in a site that has it, and by the domain that shows its website", async () => {
+  const { homesOf } = await import("../studio/engine/loopar.ts"), had = "sites/web/config/installed-apps.json", dev = "sites/dev/config/installed-apps.json";
+  const shot = path.join(p.ROOT, "shots/h.jpg"), app = (name: string, web: number) => p.put(`apps/${name}/installer.json`, JSON.stringify({ documents: { [`App:${name}`]: { has_website: web } } }));
+  p.put(had, '{"loopar":true,"Blog":"1"}'); app("blog", 1); app("other", 1); app("shop", 0);
+  expect([homesOf(p.ROOT, "blog")!.homes, homesOf(p.ROOT, "shop")!.homes]).toEqual([[{ site: "web", domain: "", sure: true }], []]);
+  await expect(look(p.ROOT, { path: "/", app: "shop" }, { shot })).rejects.toThrow(/shop isn't installed in any site that is on/);
+  await expect(look(p.ROOT, { path: "/", app: "blog", site: "dev" }, { shot })).rejects.toThrow(/no site "dev" that is on with blog/);
+  // Two websites in the same site: which one is seen isn't known, until it has a domain.
+  fs.rmSync(path.join(p.ROOT, had)); p.put(dev, '{"loopar":true,"blog":"1","other":"1"}');
+  if (BROWSER) {
+    expect((await look(p.ROOT, { path: "/", app: "blog" }, { shot })).note).toMatch(/may be of another one/);
+    await expect(look(p.ROOT, { path: "/posts", app: "blog" }, { shot })).rejects.toThrow(/another app: nothing is known/);
+    p.put("sites/dev/config.json", '{"sites":{"blog.test":"blog"}}'); asked = [];
+    expect(await look(p.ROOT, { path: "/", app: "blog" }, { shot })).toMatchObject({ site: "dev, by blog.test.localhost", text: "Fresh apples" });
+    expect(asked[0]!.host).toBe("blog.test.localhost");
+    fs.rmSync(path.join(p.ROOT, "sites/dev/config.json"));
+  }
+  fs.rmSync(path.join(p.ROOT, dev));
+  expect(homesOf(p.ROOT, "blog")).toBeNull();
+}, 60_000);
+
 test.if(BROWSER)("what is written is looked at in its page: what fails since then is a check that fails, what failed before isn't", async () => {
   const cwd = process.cwd(), FILE = "apps/shop/modules/shop/client/x.tsx";
   p.put("apps/shop/installer.json", "{}"); p.put(FILE, "export const a = 1;\n");
@@ -67,6 +88,49 @@ test.if(BROWSER)("what is written is looked at in its page: what fails since the
     expect(bad.answer).toMatch(/list fails since then/);
     expect(correcting(bad)!.text).toContain("Console: It broke in Order");
   } finally { process.chdir(cwd); }
+}, 90_000);
+
+test.if(BROWSER)("the model gets the picture of the website when it takes them, never one of the desk; an address it made up shows nothing", async () => {
+  const { readConfig, writeConfig } = await import("../studio/engine/settings.ts"), config = readConfig(), cwd = process.cwd();
+  p.put("apps/shop/installer.json", "{}"); process.chdir(p.ROOT); broken = false;
+  const sees = async (path: string) => { p.it.says = [p.uses("see_page", { path }), { content: "Seen." }]; const s = await p.run("change", "shop", "How is it?"); return { s, last: p.it.heard[1].messages.at(-1) }; };
+  try {
+    expect((await sees("/")).last.role).toBe("tool");
+    writeConfig({ ...config, other: { ...config.other!, sees: true } });
+    const web = await sees("/");
+    expect(web.last.content.map((c: any) => c.type)).toEqual(["text", "image_url"]);
+    expect(web.last.content[1].image_url.url).toStartWith("data:image/jpeg;base64,/9j/");
+    expect([web.last.picture, web.s.looked[0]!.sent]).toEqual([undefined, true]);
+    // Kept by its file, not whole.
+    expect(fs.readFileSync(path.join(p.ROOT, `.loopar/studio/talks/${web.s.id}.code`), "utf8")).not.toContain("base64");
+    // Written, it sees how it was and how it is, and says what got worse.
+    const { approved, correcting } = await import("../studio/engine/flow.ts"), FILE = "apps/shop/modules/shop/client/y.tsx";
+    const written = async (of: string, says: string) => {
+      p.put(FILE, "export const a = 1;\n");
+      p.it.says = [p.uses("edit_file", { path: FILE, old_text: "a = 1", new_text: "a = 2" }), p.uses("propose", { explanation: "x", summary: "x", see: of })];
+      const n = approved(await p.run("change", "shop", "Quita el titulo"))!;
+      p.it.heard = []; p.it.says = [{ content: says }];
+      return p.run(n.task, n.app, n.text, n.more);
+    };
+    const worse = await written("/", "Queda un hueco arriba.");
+    expect([worse.applied, worse.doubt, worse.answer.endsWith("Queda un hueco arriba."), correcting(worse)?.more.title]).toEqual([true, "Queda un hueco arriba.", true, "Correct how it looks"]);
+    expect(p.it.heard[0].messages.filter((m: any) => Array.isArray(m.content)).length).toBe(2);
+    expect(JSON.stringify(p.it.heard[0].messages)).toContain("Quita el titulo");
+    const well = await written("/", "FINE");
+    expect([well.doubt, correcting(well)]).toEqual([undefined, null]);
+    // One of the desk isn't compared by it: it has records.
+    await written("/desk/Order/list", "FINE");
+    expect(p.it.heard).toEqual([]);
+    const desk = await sees("/desk/Order/list");
+    expect([desk.last.role, desk.s.looked[0]!.desk, desk.s.looked[0]!.sent]).toEqual(["tool", true, undefined]);
+    const ghost = await sees("/made/up");
+    expect([ghost.s.looked, JSON.parse(ghost.last.content).note]).toEqual([[], expect.stringMatching(/If you guessed it/)]);
+    // Asked for, with one that isn't given them by itself.
+    writeConfig(config);
+    p.it.says = [{ content: "It looks well." }];
+    await p.run("change", "shop", "How does / look?", { after: web.s.id, picture: web.s.looked[0]!.shot });
+    expect(p.it.heard[0].messages.at(-1).content[1].type).toBe("image_url");
+  } finally { process.chdir(cwd); writeConfig(config); }
 }, 90_000);
 
 test("what it did is told in a line, and nothing when it only answered", () => {

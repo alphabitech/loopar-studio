@@ -20,6 +20,9 @@
 @property(strong) NSMapTable<WKDownload *, NSURL *> *downloads;
 /** The last press of the mouse: moving the window starts from it. */
 @property(strong) NSEvent *pressed;
+/** When something was last pressed, and which of those presses opened an address already. */
+@property NSTimeInterval acted;
+@property NSTimeInterval opened;
 @property BOOL full;
 @end
 
@@ -227,6 +230,7 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
   // Where it was left.
   [self.window setFrameAutosaveName:@"main"];
   [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) { return [self press:event]; }];
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown | NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) { self.acted = event.timestamp; return event; }];
   [self.window makeKeyAndOrderFront:nil];
   [NSApp activateIgnoringOtherApps:YES];
   [self placeBar];
@@ -380,8 +384,18 @@ static NSColor *hex(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 
   decide(WKNavigationActionPolicyAllow);
 }
 
+/**
+ * In the browser. One press opens one address, once: without that, coming back
+ * here could send you there again. And not in the middle of the press, but
+ * once this window is done with it: the other app takes its place.
+ */
 - (void)openOutside:(NSURL *)url {
-  if ([@[ @"http", @"https", @"mailto", @"tel" ] containsObject:url.scheme.lowercaseString ?: @""]) [NSWorkspace.sharedWorkspace openURL:url];
+  if (![@[ @"http", @"https", @"mailto", @"tel" ] containsObject:url.scheme.lowercaseString ?: @""]) return;
+  if (self.acted <= self.opened) return;
+  self.opened = self.acted;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [NSWorkspace.sharedWorkspace openURL:url configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+  });
 }
 
 - (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)config forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {

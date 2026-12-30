@@ -28,6 +28,6 @@ export async function asset(name: string): Promise<Response | null> {
   return it ? new Response(it.body(), { headers: {
     "content-type": it.type, "cache-control": "no-cache", "x-content-type-options": "nosniff",
     // Only what the page brings, and the site it shows.
-    ...(name === "/" ? { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; frame-src http://127.0.0.1:*; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", "referrer-policy": "no-referrer" } : {}),
+    ...(name === "/" ? { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; frame-src http://127.0.0.1:*; connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", "referrer-policy": "no-referrer" } : {}),
   } }) : null;
 }

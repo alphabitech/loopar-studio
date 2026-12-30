@@ -6,24 +6,27 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { attach, attachedBy, fileOf } from "../engine/attached.ts";
 import { filesIn, keep, open, searchIn } from "../engine/browse.ts";
 import { asked, commands, extensions, frameworkOpen } from "../engine/extensions.ts";
-import { baseOf, diffOf, FRAMEWORK, lastUndo, MACHINE, undo } from "../engine/files.ts";
-import { approved, correcting, fixing, reply, waits, type Next } from "../engine/flow.ts";
+import { baseOf, diffOf, FRAMEWORK, lastUndo, MACHINE, STUDIO, undo, whole } from "../engine/files.ts";
+import { approved, correcting, fixing, ranCommand, reply, waits, type Next } from "../engine/flow.ts";
 import { appInfo, appNames, changedFiles, nextVersion, repoInfo, secretsIn, versionsOf, whoPushes, type AppInfo } from "../engine/git.ts";
 import { about, call, CORE, logFiles, power, stats } from "../engine/loopar.ts";
 import { badFolder, badPort, clashing, folder, freePort, nameIn, newFolder, short } from "../engine/machine.ts";
 import { prepare, refusal, send, type Send } from "../engine/push.ts";
 import * as sessions from "../engine/session.ts";
 import type { Session, Task } from "../engine/session.ts";
-import { chosen, PRESETS, readConfig, spentThisMonth, writeConfig, type StudioConfig } from "../engine/settings.ts";
+import { modelInfo, setModel } from "../engine/model.ts";
+import { chosen, readConfig, spentThisMonth } from "../engine/settings.ts";
 import { knew } from "../engine/talk.ts";
 import { check, serverErrors, suggestMessage } from "../engine/tasks.ts";
 import { readTail } from "../lib/read-tail.ts";
-import { forgetInstance, home, isLoopar, noteInstance, readInstances } from "../loopar/instances.ts";
+import { forgetInstance, home, isLoopar, isStudio, noteInstance, noteStudio, readInstances, studioSource } from "../loopar/instances.ts";
 import type { About, SupervisorStats } from "../loopar/contract.ts";
 import { asset } from "./assets.ts";
 import { build, keepPorts, lastPorts, onPort, windowFile } from "./where.ts";
+import { closeTerminal, closeTerminals, hasTerminal, isRunning, openTerminal, socket, terminals, watched, type Seat } from "./terminals.ts";
 import { startPreview } from "./preview.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -36,7 +39,9 @@ class No extends Error { declare status: number; declare code?: string; construc
 
 interface Known { about: About | null; error: string; aboutAt: number; stats: SupervisorStats | null; statsAt: number; repo: Omit<AppInfo, "name" | "version"> | null; busy: string; asking: Promise<void> | null }
 const known = new Map<string, Known>();
-const paths = () => readInstances().map((i) => i.path);
+/** The Loopars and, where Studio is worked on, its own folder. */
+const paths = () => { const own = studioSource(); return [...readInstances().map((i) => i.path), ...(own ? [own] : [])]; };
+const here = (p: string) => isLoopar(p) || isStudio(p);
 
 async function look(root: string, fresh = false) {
   const k = known.get(root) ?? { about: null, error: "", aboutAt: 0, stats: null, statsAt: 0, repo: null, busy: "", asking: null };
@@ -57,28 +62,39 @@ const core = (k: Known) => k.stats?.processes.find((p) => p.name === CORE) ?? nu
 
 async function everyOne() {
   const all = paths();
-  const seen = await Promise.all(all.map(async (p) => ({ p, gone: !isLoopar(p), k: isLoopar(p) ? await look(p).catch(() => known.get(p)!) : null })));
+  const seen = await Promise.all(all.map(async (p) => ({ p, gone: !here(p), k: here(p) ? await look(p).catch(() => known.get(p)!) : null })));
   const ones = seen.map(({ p, k }) => ({ name: nameIn(all, p), about: k?.about ?? null, up: !!k && core(k)?.status === "online" }));
   return seen.map(({ p, gone, k }, i) => ({
     path: p, name: ones[i]!.name, folder: short(p), gone, error: k?.error || "", busy: k?.busy || "",
     version: k?.about?.version ?? "", mode: k?.about?.mode ?? null, locked: !!k?.about?.locked, port: k?.about?.port ?? null, sites: k?.about?.sites ?? [],
     server: k && core(k) ? { status: core(k)!.status, since: core(k)!.startedAt, crashes: core(k)!.crashes, cpu: core(k)!.cpu, rss: core(k)!.rss } : null,
     behind: k?.repo?.behind ?? 0, framework: frameworkOpen() && !!k?.about?.framework && !!k?.repo,
-    clashes: k ? clashing(ones[i]!, ones.filter((_, j) => j !== i)) : [],
+    clashes: k ? clashing(ones[i]!, ones.filter((_, j) => j !== i)) : [], studio: isStudio(p),
   }));
 }
 
 /** A Loopar of the list, and nothing else of this machine. */
 function rootOf(given: unknown) {
   const root = paths().find((p) => p === given);
-  if (!root || !isLoopar(root)) throw new No("That Loopar isn't on the list.", 404);
+  if (!root || !here(root)) throw new No("That Loopar isn't on the list.", 404);
   return root;
 }
 function appOf(root: string, given: unknown) {
-  if (given === FRAMEWORK && frameworkOpen()) return FRAMEWORK;
+  if (isStudio(root) && given === STUDIO) return STUDIO;
+  if (given === FRAMEWORK && frameworkOpen() && !isStudio(root)) return FRAMEWORK;
   const app = appNames(root).find((n) => n === given);
   if (!app) throw new No("There is no such app.", 404);
   return app;
+}
+
+/** A picture the user attached: of the others, only their name is shown. */
+function attachedPicture(root: string | null, id: string | null) {
+  const known = paths().find((p) => p === root);
+  try {
+    const [f] = attachedBy(known!, [id]);
+    if (known && f?.kind === "image") return new Response(Bun.file(fileOf(known, f.id)), { headers: { "content-type": f.type, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+  } catch { /* it isn't there */ }
+  return new Response("Not found", { status: 404 });
 }
 
 /** A picture of a page it looked at (engine/site.ts). */
@@ -91,8 +107,10 @@ function shot(root: string | null, name: string | null) {
 
 // ─── the work ────────────────────────────────────────────────────────────────
 
+/** Studio was closed while it ran: how it ended isn't known, and it may be run again. */
+const lost = (s: Session) => s.command?.state === "running" && !isRunning(s.command.term ?? "");
 /** As the page gets it: what is written is only of the ones that wait, the rest is in the diffs. */
-const told = (s: Session) => ({ ...s, changes: undefined, given: undefined, look: s.look && { ...s.look, text: "" }, waits: waits(s), corrects: !!correcting(s), to: s.task === "update" ? s.given?.to ?? null : null, dir: s.given?.dir ?? null });
+const told = (s: Session) => ({ ...s, command: s.command && { ...s.command, said: undefined, ...(lost(s) ? { state: "waiting" as const } : {}) }, changes: undefined, given: undefined, look: s.look && { ...s.look, text: "" }, waits: waits(s) || (lost(s) && !s.discarded), corrects: !!correcting(s), to: s.task === "update" ? s.given?.to ?? null : null, dir: s.given?.dir ?? null });
 /** Its conversations, the last first: each by what was asked first, as it is now, with the apps it went through and the files it knew. */
 const briefs = (root: string) => sessions.conversations(root).map((thread) => {
   const s = thread.at(-1)!, first = thread[0]!;
@@ -108,40 +126,85 @@ function looking(root: string, app: string, given: any): Session["look"] {
 
 function start(root: string, { task, app, text, more }: Next) {
   if (sessions.list(root).some((s) => s.status === "running")) throw new No("Something is under way here. Wait for it, or stop it.", 409);
-  if (["change", "repair", "new"].includes(task) && !chosen(readConfig(), app)) throw new No("Choose a model first.", 409, "MODEL");
+  if (["change", "talk", "repair", "new"].includes(task) && !chosen(readConfig(), app)) throw new No("Choose a model first.", 409, "MODEL");
   return told(sessions.launch(root, sessions.create(root, { app, task, text, ...more })));
 }
 
 const TYPED: Task[] = ["analyze", "repair"];
 
-/** Words, or a command, about an app or in answer to a session. */
-function ask(root: string, { app: given, text: raw, session, look: open }: { app?: string; text: string; session?: string; look?: unknown }) {
-  const text = String(raw || "").trim();
-  if (!text) throw new No("Say what to do.");
-  const s = session ? sessions.read(root, session) : null, look = looking(root, s?.app || String(given ?? ""), open);
-  const m = /^(\/\S+)\s*([\s\S]*)$/.exec(text);
-  if (!m) {
-    if (s && (s.app || s.task === "new")) { const next = reply(s, text); return start(root, { ...next, more: { ...next.more, look } }); }
-    return start(root, { task: "change", app: appOf(root, given), text, more: { look } });
-  }
-  const [, command, rest] = m as unknown as [string, string, string];
-  const more = { title: text };
-  if (command === "/new") return start(root, { task: "new", app: "", text: rest, more });
-  if (command === "/update") return start(root, { task: "update", app: "", text: "", more });
-  const app = appOf(root, given || s?.app);
-  const task = command.slice(1) as Task;
-  if (TYPED.includes(task)) return start(root, { task, app, text: rest, more: { look } });
-  const own = commands().find((c) => c.name === command);
-  if (own) return start(root, { task: "change", app, text: asked(own, rest), more: { ...more, look } });
-  throw new No(`There is no ${command}.`);
+/** A command, only if it is one of those there are: `/desk doesn't open` is words. */
+function commandOf(text: string) {
+  const [, name, rest = ""] = /^(\/[a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(text) ?? [];
+  if (!name) return null;
+  if (["/new", "/update", ...TYPED.map((t) => `/${t}`)].includes(name) || commands().some((c) => c.name === name)) return { name, rest };
+  if (!rest) throw new No(`There is no ${name}. If it isn't a command, say it with more words.`);
+  return null;
 }
 
-function onward(root: string, { session, what, picked = [] }: { session: string; what: "approve" | "fix" | "correct"; picked?: number[] }) {
+/** Words, or a command: about an app, about the whole Loopar when none is chosen, or in answer to a session. */
+function ask(root: string, { app: given, text: raw, session, look: open, picture, attached }: { app?: string; text: string; session?: string; look?: unknown; picture?: unknown; attached?: unknown }) {
+  const files = attachedBy(root, attached), text = String(raw || "").trim() || (files.length ? "See what I attached." : "");
+  /** They go with it, whatever it is. */
+  const go = (n: Next) => start(root, files.length ? { ...n, more: { ...n.more, attached: files } } : n);
+  if (!text) throw new No("Say what to do.");
+  if (isStudio(root)) {
+    // There is only one thing here.
+    given = STUDIO;
+    const c = commandOf(text);
+    if (c && c.name !== "/analyze") throw new No(`${c.name} is for a Loopar. Here, say it with your words.`);
+  }
+  const s = session ? sessions.read(root, session) : null, look = looking(root, s?.app || String(given ?? ""), open), c = commandOf(text);
+  if (!c) {
+    if (picture) {
+      // One it took in this conversation. Of the desk, never: it has records.
+      const l = s && sessions.thread(root, s.id).flatMap((t) => t.looked ?? []).find((x) => x.shot === picture);
+      if (!l || l.desk || /^\/desk(\/|$)/.test(l.at)) throw new No("That picture isn't sent.");
+      const next = reply(s, text);
+      return go({ ...next, more: { ...next.more, picture: l.shot } });
+    }
+    if (s) { const next = reply(s, text); return go({ ...next, more: { ...next.more, look } }); }
+    // Where apps aren't changed, they are talked about.
+    if (!given || known.get(root)?.about?.locked) return go({ task: "talk", app: "", text: given ? `About the app ${appOf(root, given)}: ${text}` : text, more: { title: text, look } });
+    return go({ task: "change", app: appOf(root, given), text, more: { look } });
+  }
+  const more = { title: text };
+  if (c.name === "/new") return go({ task: "new", app: "", text: c.rest, more });
+  if (c.name === "/update") return go({ task: "update", app: "", text: "", more });
+  const own = commands().find((x) => x.name === c.name);
+  // Of Loopar itself: it is done there, wherever it is asked.
+  if (own?.framework) return go({ task: "change", app: FRAMEWORK, text: asked(own, c.rest), more: { ...more, ...(s?.app === FRAMEWORK ? { after: s.id } : {}) } });
+  if (!given && !s?.app) throw new No(`${c.name} is for an app: choose one on the left.`);
+  const app = appOf(root, given || s?.app), task = c.name.slice(1) as Task;
+  if (TYPED.includes(task)) return go({ task, app, text: c.rest, more: { look } });
+  return go({ task: "change", app, text: asked(own!, c.rest), more: { ...more, look } });
+}
+
+function onward(root: string, { session, what, picked = [] }: { session: string; what: "approve" | "fix" | "correct" | "ran"; picked?: number[] }) {
   const s = sessions.read(root, session);
   if (!s) throw new No("That work isn't there any more.", 404);
-  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : approved(s);
+  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : what === "ran" ? ranCommand(s) : approved(s);
   if (!next) throw new No(what === "fix" ? "Choose at least one." : "There is nothing to do with it any more.");
-  return start(root, next);
+  const on = start(root, next);
+  if (what === "ran") sessions.save(root, { ...s, next: on.id });
+  return on;
+}
+
+/** You let it run what it asked for, as you read it. It is seen in a terminal and, once it ends, the conversation goes on with what it said. */
+async function run(root: string, id: string) {
+  const s = sessions.read(root, id);
+  if (!s?.command || s.discarded || !(s.command.state === "waiting" || lost(s))) throw new No("There is nothing of it waiting any more.");
+  if ((await look(root)).about?.locked) throw new No("This server is in production: what it asks for isn't run here.");
+  const save = (more: Partial<NonNullable<Session["command"]>>) => { const now = sessions.read(root, id); if (now?.command) sessions.save(root, { ...now, command: { ...now.command, ...more } }); };
+  const app = s.app && !whole(s.app) ? appOf(root, s.app) : "";
+  try {
+    const t = await openTerminal(root, app, "run", { line: s.command.line, atRoot: s.command.root, onEnd(code, said, stopped) {
+      save({ state: "done", code, said, stopped });
+      // Unless you went on without it: then it is told with what you say next.
+      if (!sessions.list(root).some((x) => x.after === id)) try { onward(root, { session: id, what: "ran" }); } catch { /* something else is under way: it waits for you */ }
+    } });
+    save({ state: "running", term: t.id });
+    return t;
+  } catch (e: any) { throw new No(e.message); }
 }
 
 // ─── each thing the page asks ────────────────────────────────────────────────
@@ -158,13 +221,13 @@ const GET: Record<string, (q: Q) => unknown> = {
     return {
       version: pkg.version, loopars: await everyOne(), preview: preview.port,
       model: model && { label: model.label, framework: config.framework ? chosen(config, FRAMEWORK)?.label ?? "" : "" }, spent: spentThisMonth(), monthly: config.monthly,
-      commands: [["/analyze", "Check it and review its code"], ["/repair", "Find why it broke and propose the fix"], ...commands().map((c) => [c.name, c.what]), ["/new", "Make a new app: what it is for, in your words"], ["/update", "Bring this Loopar up to date"], ["/start", "Start its server"], ["/restart", "Restart its server"], ["/stop", "Stop its server"]],
+      commands: [["/analyze", "Check it and review its code"], ["/repair", "Find why it broke and propose the fix"], ...commands().map((c) => [c.name, c.what, c.framework]), ["/new", "Make a new app: what it is for, in your words"], ["/update", "Bring this Loopar up to date"], ["/start", "Start its server"], ["/restart", "Restart its server"], ["/stop", "Stop its server"]],
       extensions: extensions().map((e) => e.name),
       machine: sessions.list(MACHINE, 1).map(told)[0] ?? null,
     };
   },
   async apps({ root: r }) {
-    const root = rootOf(r), names = [...(frameworkOpen() && (await look(root)).about?.framework && known.get(root)?.repo ? [FRAMEWORK] : []), ...appNames(root)];
+    const root = rootOf(r), names = isStudio(root) ? [STUDIO] : [...(frameworkOpen() && (await look(root)).about?.framework && known.get(root)?.repo ? [FRAMEWORK] : []), ...appNames(root)];
     const apps: AppInfo[] = [];
     // A few at a time: each asks git.
     for (let i = 0; i < names.length; i += 6) apps.push(...await Promise.all(names.slice(i, i + 6).map((n) => appInfo(root, n))));
@@ -178,14 +241,14 @@ const GET: Record<string, (q: Q) => unknown> = {
   changes({ root, id }) { return (sessions.read(rootOf(root), String(id))?.changes ?? []).map(({ path: p, before, after }) => ({ path: p, before, after })); },
   /** With those that changed since the last commit: M, or U when git doesn't have it. */
   async files({ root: r, app: a }) {
-    const root = rootOf(r), app = appOf(root, a), base = app === FRAMEWORK ? "" : baseOf(app);
+    const root = rootOf(r), app = appOf(root, a), base = baseOf(app);
     const changed = await changedFiles(root, app).catch(() => []);
     return { files: filesIn(root, app), marks: Object.fromEntries(changed.map((f) => [`${base}${f.path}`, f.untracked || f.flag.startsWith("A") ? "U" : "M"])) };
   },
   /** Without an app, in all that can be opened. */
   async search({ root: r, app: a, text }) {
     const root = rootOf(r);
-    return searchIn(root, a ? [appOf(root, a)] : [...appNames(root), ...(frameworkOpen() && (await look(root)).about?.framework ? [FRAMEWORK] : [])], String(text ?? "").slice(0, 200));
+    return searchIn(root, a ? [appOf(root, a)] : isStudio(root) ? [STUDIO] : [...appNames(root), ...(frameworkOpen() && (await look(root)).about?.framework ? [FRAMEWORK] : [])], String(text ?? "").slice(0, 200));
   },
   file({ root: r, app, path: p }) { const root = rootOf(r); return open(root, appOf(root, app), String(p)); },
   log({ root: r }) {
@@ -215,10 +278,8 @@ const GET: Record<string, (q: Q) => unknown> = {
     const v = await versionsOf(root, app, file);
     return { path: file, ...v, added: diffOf({ path: file, ...v }).added };
   },
-  model() {
-    const { keys, ...config } = readConfig();
-    return { ...config, has: Object.keys(keys).filter((k) => keys[k]), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, provider: p.provider, key: p.key, price: p.price })), opensFramework: frameworkOpen() };
-  },
+  terminals: ({ root }) => terminals(rootOf(root)),
+  model: () => modelInfo(),
   async install() {
     const taken = new Map((await everyOne()).flatMap((l) => (l.port ? [[l.port, l.name] as [number, string]] : [])));
     return { dir: short(newFolder()), port: freePort([...taken.keys()]), door: [...known.values()].some((k) => k.about?.edge) };
@@ -227,7 +288,16 @@ const GET: Record<string, (q: Q) => unknown> = {
 
 const POST: Record<string, (b: Q) => unknown> = {
   ask: (b) => ask(rootOf(b.root), b as any),
+  run: ({ root, id }) => run(rootOf(root), String(id)),
   next: (b) => onward(rootOf(b.root), b as any),
+  /** What it proposed isn't wanted: it doesn't wait any more. */
+  discard({ root: r, id }) {
+    const root = rootOf(r), s = sessions.read(root, String(id));
+    if (!s || !(waits(s) || lost(s))) throw new No("There is nothing of it waiting any more.");
+    s.discarded = true;
+    sessions.save(root, s);
+    return told(s);
+  },
   stop({ root: r, id }) {
     const root = r === MACHINE ? MACHINE : rootOf(r), s = sessions.read(root, String(id));
     if (s?.task === "update-now") throw new No("An update isn't left halfway: if something fails, it goes back by itself.");
@@ -239,7 +309,14 @@ const POST: Record<string, (b: Q) => unknown> = {
     if (sessions.list(root).some((s) => s.status === "running")) throw new No("Something is under way here. Wait for it, or stop it.", 409);
     return { back: await undo(root, appOf(root, a)) };
   },
+  /** Studio, made again from its folder, where it is seen. */
+  async build({ root: r }) {
+    const root = rootOf(r);
+    if (!isStudio(root)) throw new No("Only Studio is built from here.");
+    try { return await openTerminal(root, "", "run", { line: "bun run build", atRoot: true, onEnd() {} }); } catch (e: any) { throw new No(e.message); }
+  },
   async power({ root: r, what }) {
+    if (isStudio(rootOf(r))) throw new No("It has no server.");
     const root = rootOf(r), k = await look(root);
     if (!["start", "stop", "restart"].includes(what)) throw new No("What?");
     if (k.busy) throw new No(`It is ${k.busy}.`, 409);
@@ -264,7 +341,7 @@ const POST: Record<string, (b: Q) => unknown> = {
   },
   async check({ root: r, app: a }) {
     const root = rootOf(r), w = { root, s: { app: appOf(root, a) }, signal: AbortSignal.timeout(6 * 60_000) } as any;
-    return [await check(w, "types"), await check(w, "layers")];
+    return [await check(w, "types"), ...(w.s.app === STUDIO ? [] : [await check(w, "layers")])];
   },
   async push({ root: r, app: a, ...s }) {
     const root = rootOf(r), app = appOf(root, a);
@@ -285,26 +362,9 @@ const POST: Record<string, (b: Q) => unknown> = {
     if ((await secretsIn(root, app, changed)).length) throw new No("There seem to be keys in what changed: it isn't sent to an AI.");
     return await suggestMessage(root, app, some);
   },
-  model(b) {
-    const config = readConfig(), use = String(b.use);
-    if (use !== "other" && !PRESETS[use]) throw new No("Choose one of the list.");
-    const monthly = Number(b.monthly);
-    if (!(monthly > 0 && monthly <= 1000)) throw new No("The limit is an amount in dollars, like 15.");
-    const next: StudioConfig = { ...config, use, monthly, keys: { ...config.keys } };
-    if (use === "other") {
-      const o = b.other ?? {}, n = (v: unknown) => { const x = Number(v); if (v === "" || !(x >= 0)) throw new No("Its prices are needed, in dollars per million tokens: without them the limit can't be kept."); return x; };
-      if (!o.label || !o.model) throw new No("It needs a name, and its provider's id.");
-      if (!/^https:\/\/\S+$|^http:\/\/(localhost|127\.0\.0\.1)[:/]\S*$/.test(o.baseURL || "")) throw new No("Its address starts with https://");
-      next.other = { label: String(o.label), provider: String(o.label), key: "other", model: String(o.model), baseURL: String(o.baseURL), price: { input: n(o.input), cached: n(o.input), output: n(o.output) } };
-    }
-    const slot = use === "other" ? "other" : PRESETS[use]!.key;
-    if (b.apiKey) { if (String(b.apiKey).trim().length < 8) throw new No("That isn't a whole key."); next.keys[slot] = String(b.apiKey).trim(); }
-    if (!next.keys[slot]) throw new No("Paste its key.");
-    next.framework = b.framework && b.framework !== "same" ? String(b.framework) : undefined;
-    if (next.framework && !chosen(next, FRAMEWORK)) throw new No("The one for the framework has no key yet: choose it as the model once, with its key.");
-    writeConfig(next);
-    return GET.model!({});
-  },
+  async terminal({ root: r, app: a, kind }) { const root = rootOf(r), app = a && !whole(a) ? appOf(root, a) : ""; try { return await openTerminal(root, app, kind === "loopar" ? "loopar" : "shell"); } catch (e: any) { throw new No(e.message); } },
+  "terminal-close": ({ id }) => closeTerminal(String(id)),
+  model(b) { try { return setModel(b); } catch (e: any) { throw new No(e.message); } },
   async install({ dir, port: p }) {
     const taken = new Map((await everyOne()).flatMap((l) => (l.port ? [[l.port, l.name] as [number, string]] : [])));
     const no = badFolder(String(dir || "")) || badPort(p, taken);
@@ -313,13 +373,14 @@ const POST: Record<string, (b: Q) => unknown> = {
   },
   add({ dir }) {
     const at = folder(String(dir || ""));
+    if (isStudio(at)) { if (!fs.existsSync(path.join(at, ".git"))) throw new No("It needs its repository: bring it with git."); noteStudio(at); return { path: fs.realpathSync(at) }; }
     if (!isLoopar(at)) throw new No(`There is no Loopar in ${at}.`);
     noteInstance(at);
     return { path: fs.realpathSync(at) };
   },
   /** Takes a conversation out of the history. */
   remove({ root: r, id }) { const root = rootOf(r); try { return sessions.forget(root, String(id)); } catch (e: any) { throw new No(e.message, 409); } },
-  forget({ root }) { forgetInstance(String(root)); return true; },
+  forget({ root }) { if (root === studioSource()) noteStudio(null); else forgetInstance(String(root)); return true; },
 };
 
 // ─── who is let in ───────────────────────────────────────────────────────────
@@ -333,9 +394,10 @@ export function serve() {
   let idle = 0;
   const json = (v: unknown, status = 200) => Response.json(v ?? null, { status, headers: { "cache-control": "no-store" } });
 
-  const server = onPort(lastPorts().page, (on) => Bun.serve({
+  const server = onPort(lastPorts().page, (on) => Bun.serve<Seat>({
+    websocket: socket,
     hostname: "127.0.0.1", port: on, idleTimeout: 255, maxRequestBodySize: 20 * 1024 * 1024,
-    async fetch(req) {
+    async fetch(req, server) {
       const me = `127.0.0.1:${port}`, url = new URL(req.url), name = `studio_${port}`;
       // By its number only: with a name, another page could be made to pass for this one.
       if (req.headers.get("host") !== me) return new Response("Not here", { status: 421 });
@@ -364,11 +426,23 @@ export function serve() {
       if (site && !["same-origin", "none"].includes(site)) return new Response("", { status: 403 });
       idle = 0;
 
+      if (url.pathname === "/api/terminal" && req.method === "GET") {
+        // A page of another origin can ask for one of these too: it says who it is.
+        const id = url.searchParams.get("id") || "";
+        if (req.headers.get("origin") !== `http://${me}`) return new Response("", { status: 403 });
+        return !hasTerminal(id) ? new Response("", { status: 404 }) : server.upgrade(req, { data: { id } }) ? undefined : new Response("", { status: 426 });
+      }
+      if (url.pathname === "/api/given") return attachedPicture(url.searchParams.get("root"), url.searchParams.get("id"));
       if (url.pathname === "/api/shot") return shot(url.searchParams.get("root"), url.searchParams.get("name"));
       if (!url.pathname.startsWith("/api/")) return await asset(url.pathname) ?? new Response("Not found", { status: 404 });
       const what = url.pathname.slice(5), post = req.method === "POST";
       // A form of another page can't add a header.
       if (post && (req.headers.get("x-studio") !== "1" || req.headers.get("origin") !== `http://${me}`)) return new Response("", { status: 403 });
+      // It comes as it is, not in JSON.
+      if (post && what === "attach") {
+        try { return json(attach(rootOf(url.searchParams.get("root")), url.searchParams.get("name") || "file", await req.bytes())); }
+        catch (e: any) { return json({ error: String(e?.message || e) }, e instanceof No ? e.status : 400); }
+      }
       const ways = post ? POST : GET;
       if (!Object.hasOwn(ways, what)) return json({ error: "Not found" }, 404);
       try { return json(await ways[what]!(post ? await req.json() : Object.fromEntries(url.searchParams))); }
@@ -380,10 +454,11 @@ export function serve() {
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
   fs.writeFileSync(windowFile(), JSON.stringify({ port, secret, pid: process.pid }), { mode: 0o600 });
   const quit = () => {
+    closeTerminals();
     try { if (JSON.parse(fs.readFileSync(windowFile(), "utf8")).pid === process.pid) fs.unlinkSync(windowFile()); } catch { /* another took its place */ }
     process.exit(0);
   };
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit);
-  setInterval(() => { if (++idle > IDLE) quit(); }, 60_000);
+  setInterval(() => { if (watched()) idle = 0; if (++idle > IDLE) quit(); }, 60_000);
   return { port, secret };
 }

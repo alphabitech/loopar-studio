@@ -30,6 +30,8 @@ export interface Face {
   ask(q: Question): Promise<Answer>;
   /** There is nobody to ask. */
   alone: boolean;
+  /** Where its model is chosen, if it has a place for it. True when there is one. */
+  model?(): Promise<boolean>;
   /** What stops the work under way, while it can be. */
   stops(how: (() => void) | null): void;
 }

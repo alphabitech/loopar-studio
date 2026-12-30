@@ -49,6 +49,21 @@ test("another page can't ask for anything, even with the cookie", async () => {
   expect((await post("power", { root: p.ROOT, what: "stop" }, { "x-studio": "" })).status).toBe(403);
 });
 
+test("a file is attached only from here, to a Loopar of the list, and only its picture is shown", async () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1]);
+  const up = (root: string, name: string, body: Uint8Array, h: Record<string, string> = {}) => fetch(`${at}/api/attach?${new URLSearchParams({ root, name })}`, { method: "POST", headers: { cookie, "x-studio": "1", origin: at, ...h }, body: body as any });
+  const png = await (await up(p.ROOT, "a.png", PNG)).json(), txt = await (await up(p.ROOT, "a.html", new TextEncoder().encode("<script>1</script>"))).json();
+  expect([png.kind, txt.kind]).toEqual(["image", "text"]);
+  expect((await up("/etc", "a.png", PNG)).ok).toBe(false);
+  expect((await up(p.ROOT, "a.png", PNG, { "x-studio": "" })).status).toBe(403);
+  expect((await up(p.ROOT, "a.png", PNG, { origin: "http://127.0.0.1:1" })).status).toBe(403);
+  const see = (root: string, id: string) => get(`/api/given?${new URLSearchParams({ root, id })}`);
+  const seen = await see(p.ROOT, png.id);
+  expect([seen.status, seen.headers.get("content-type"), seen.headers.get("x-content-type-options")]).toEqual([200, "image/png", "nosniff"]);
+  for (const [r, id] of [[p.ROOT, txt.id], ["/etc", png.id], [p.ROOT, "../../../sites/dev/.env"]] as const) expect((await see(r, id)).status).toBe(404);
+  expect((await post("ask", { root: p.ROOT, app: "shop", text: "x", attached: ["nothing"] })).ok).toBe(false);
+});
+
 test("only the files of an app of the list are read and kept", async () => {
   const q = (o: Record<string, string>) => `/api/file?${new URLSearchParams({ root: p.ROOT, app: "shop", ...o })}`;
   const all = await (await get(`/api/files?${new URLSearchParams({ root: p.ROOT, app: "shop" })}`)).json();
@@ -126,3 +141,60 @@ test("the page is made of what it brings: nothing comes from the internet", asyn
   const css = Buffer.from(page["/app.css"]!.body).toString();
   expect([...css.matchAll(/url\(["']?(https?:)?\/\/[^)]*/g)].map((m) => m[0])).toEqual([]);
 });
+
+test("a terminal is where the app is, with the Bun of its Loopar first, and goes on with nobody looking", async () => {
+  const dir = path.dirname(process.execPath);
+  const socket = (id: string, h: Record<string, string> = {}) => new WebSocket(`${at.replace("http", "ws")}/api/terminal?id=${id}`, { headers: { cookie, origin: at, ...h } } as any);
+  const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await Bun.sleep(50); expect(is()).toBe(true); };
+  const watch = (id: string) => { const ws = socket(id), it = { ws, said: "", ended: null as number | null }; ws.binaryType = "arraybuffer"; ws.onmessage = (e) => { if (typeof e.data === "string") it.ended = JSON.parse(e.data).ended; else it.said += new TextDecoder().decode(e.data as ArrayBuffer); }; return it; };
+  for (const sh of ["bash", "zsh"].map((s) => Bun.which(s)).filter(Boolean)) {
+    process.env.SHELL = sh!;
+    const t = await (await post("terminal", { root: p.ROOT, app: "shop", kind: "shell" })).json(), one = watch(t.id);
+    await until(() => one.ws.readyState === 1);
+    one.ws.send(JSON.stringify({ size: [90, 20] }));
+    one.ws.send(new TextEncoder().encode("echo \"[$PWD] [${PATH%%:*}] [$(stty size)] [$ZDOTDIR]\"\r"));
+    await until(() => one.said.includes(`[${path.join(p.ROOT, "apps/shop")}] [${dir}] [20 90] []`));
+    one.ws.send(JSON.stringify({ size: [70, 15] }));
+    one.ws.send(new TextEncoder().encode("stty size; sleep 30\r"));
+    await until(() => one.said.includes("15 70"));
+    one.ws.close();
+    expect((await (await get(`/api/terminals?${new URLSearchParams({ root: p.ROOT })}`)).json()).map((x: any) => x.id)).toEqual([t.id]);
+    // Back to it: what it said is there; Ctrl+C is for what runs, and `exit` ends it.
+    const again = watch(t.id);
+    await until(() => again.said.includes("15 70"));
+    again.ws.send(new TextEncoder().encode("\x03"));
+    again.ws.send(new TextEncoder().encode("exit 0\r"));
+    await until(() => again.ended !== null);
+  }
+  const t = await (await post("terminal", { root: p.ROOT, app: "", kind: "shell" })).json();
+  // Neither another page, nor without the cookie, nor where there is none.
+  for (const [id, h] of [[t.id, { origin: "http://evil.test" }], [t.id, { cookie: "" }], ["none", {}]] as const) { const ws = socket(id, h); let open = false; ws.onopen = () => { open = true; }; await new Promise((done) => { ws.onclose = done; }); expect(open).toBe(false); }
+  expect((await post("terminal", { root: "/etc", kind: "shell" })).ok).toBe(false);
+  await post("terminal-close", { id: t.id });
+  for (let i = 0; i < 60 && (await (await get(`/api/terminals?${new URLSearchParams({ root: p.ROOT })}`)).json()).length; i++) await Bun.sleep(50);
+  expect(await (await get(`/api/terminals?${new URLSearchParams({ root: p.ROOT })}`)).json()).toEqual([]);
+}, 30_000);
+
+test("a command that was asked for runs only when you say so, in a terminal, and what it said is kept", async () => {
+  const sessions = await import("../studio/engine/session.ts"), { commandFrom } = await import("../studio/engine/command.ts");
+  const make = (command: string) => { const s = sessions.create(p.ROOT, { app: "shop", task: "change", text: "See", status: "done", command: commandFrom({ command, why: "To see." }) }); return s.id; };
+  const now = (id: string) => sessions.read(p.ROOT, id)!, until = async (is: () => boolean) => { for (let i = 0; i < 160 && !is(); i++) await Bun.sleep(50); expect(is()).toBe(true); };
+  const id = make("echo \"$PWD 'one'\"; echo pass''word=hush; exit 3");
+  const t = await (await post("run", { root: p.ROOT, id })).json();
+  expect([t.kind, now(id).command!.state]).toEqual(["run", "running"]);
+  // Twice, no; and nothing that isn't waiting.
+  expect((await post("run", { root: p.ROOT, id })).ok).toBe(false);
+  await until(() => now(id).command!.state === "done");
+  expect(now(id).command).toMatchObject({ code: 3, stopped: false, said: `${path.join(p.ROOT, "apps/shop")} 'one'\npassword=[redacted]` });
+  const thread = await (await get(`/api/thread?${new URLSearchParams({ root: p.ROOT, id })}`)).json();
+  expect(thread.at(-1).command.said).toBeUndefined();
+  // Stopped by closing it; and one that was skipped isn't run.
+  const long = make("sleep 30"), its = await (await post("run", { root: p.ROOT, id: long })).json();
+  await Bun.sleep(1800);
+  await post("terminal-close", { id: its.id });
+  await until(() => now(long).command!.state === "done");
+  expect(now(long).command!.stopped).toBe(true);
+  const no = make("echo no");
+  expect((await post("discard", { root: p.ROOT, id: no })).ok).toBe(true);
+  expect((await post("run", { root: p.ROOT, id: no })).ok).toBe(false);
+}, 40_000);

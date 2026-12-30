@@ -55,7 +55,12 @@ async function main(): Promise<number> {
     case "open": return openWindow(args);
     case "extend": return extendWith(args);
     // Those two are seen in the manager.
-    case "model": { const { listen, setModel } = await import("./repair.ts"); return (await setModel(listen())) ? 0 : 1; }
+    // `--json`: how it is, for the screen of the manager; `--set`: what its box says, by where the key isn't seen.
+    case "model": if (args[0] === "--json" || args[0] === "--set") {
+      const { modelInfo, setModel } = await import("./engine/model.ts");
+      console.log(JSON.stringify(args[0] === "--set" ? setModel(JSON.parse(await Bun.stdin.text())) : modelInfo()));
+      return 0;
+    } else { const { listen, setModel } = await import("./repair.ts"); return (await setModel(listen())) ? 0 : 1; }
     case "repair": { const { listen, repair } = await import("./repair.ts"); return repair(listen(), path.resolve(args[0]!), args[1]!, args[2]); }
     case "--version": console.log(pkg.version); return 0;
     default: console.log(HELP); return first && !/^(-h|--help|help)$/.test(first) ? 2 : 0;
