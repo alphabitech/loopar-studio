@@ -28,7 +28,7 @@ const doing: Record<string, (a: any) => string> = {
 
 /** A plan for `text`. `into`: the app it is for, and what was asked there, whose code comes after. */
 async function plan(w: Work, text: string, into: { app: string; ask: string } | null = null) {
-  const m = model(), by = `${m.baseURL} ${m.model}`;
+  const m = model("", w.s.use), by = `${m.baseURL} ${m.model}`;
   await ready(w);
   w.step("Asking Loopar how its apps are made", "run", "", { kind: "think" });
   const app = into?.app;
@@ -63,7 +63,7 @@ async function plan(w: Work, text: string, into: { app: string; ask: string } | 
     run: (args) => call(w.root, "build-tool", { site: kit.site, name: spec.function.name, args }, { signal: w.signal }),
   }));
   const answer = await converse({
-    app: app || "new", task: w.s.task, signal: w.signal, tools, onStep: w.onStep, onCost: (c) => { w.s.cost += c; w.save(); }, messages,
+    app: app || "new", use: w.s.use, task: w.s.task, signal: w.signal, tools, onStep: w.onStep, onCost: (c) => { w.s.cost += c; w.save(); }, messages,
     onTurn: () => { keep(w.root, w.s.id, "plan", kept); if (was) drop(w.root, was.of.id, ["plan"]); },
   }).catch((e) => { throw refused && !w.signal.aborted ? new Error(`${e.message}\nThe last plan it made couldn't be built: ${refused}`) : e; });
   if (!w.s.plan) w.s.answer = answer;

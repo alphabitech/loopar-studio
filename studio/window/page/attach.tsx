@@ -24,25 +24,27 @@ async function lighter(file: File): Promise<File> {
   } catch { return file; }
 }
 
-/** What goes with the next message, of the Loopar in `root`. */
-export function useAttach(root: string, onError: (e: unknown) => void) {
-  const [files, setFiles] = useState<Attached[]>([]), [reading, setReading] = useState(0), now = useRef({ root, n: 0 });
-  now.current = { root, n: files.length + reading };
-  useEffect(() => { setFiles([]); }, [root]);
+/** What goes with the next message of each conversation (`at`), of the Loopar in `root`. */
+export function useAttach(root: string, at: string, onError: (e: unknown) => void) {
+  const [all, setAll] = useState<Record<string, Attached[]>>({}), [reading, setReading] = useState<Record<string, number>>({});
+  const files = all[at] ?? [], busy = reading[at] ?? 0, now = useRef(0);
+  now.current = files.length + busy;
+  const put = (key: string, to: (f: Attached[]) => Attached[]) => setAll((a) => { const { [key]: was = [], ...rest } = a, next = to(was); return next.length ? { ...rest, [key]: next } : rest; });
+  const count = (n: number) => setReading((r) => ({ ...r, [at]: Math.max(0, (r[at] ?? 0) + n) }));
   const add = async (picked: File[]) => {
     if (!picked.length) return;
-    if (now.current.n + picked.length > MOST) return onError(new Refused(`At most ${MOST} files at once.`));
-    setReading((n) => n + picked.length);
-    // In the order they were given; one that can't be read doesn't stop the others.
+    if (now.current + picked.length > MOST) return onError(new Refused(`At most ${MOST} files at once.`));
+    count(picked.length);
+    // In the order they were given; one that can't be read doesn't stop the others. They are of where they were given, whatever is looked at now.
     for (const f of picked) {
       try {
         const it = await lighter(f), got = await post<Attached>(`attach?${new URLSearchParams({ root, name: it.name })}`, it);
-        if (now.current.root === root) setFiles((all) => [...all, got]);
+        put(at, (was) => [...was, got]);
       } catch (e) { onError(e); }
-      setReading((n) => n - 1);
+      count(-1);
     }
   };
-  return { files, reading: reading > 0, add, drop: (id: string) => setFiles((all) => all.filter((f) => f.id !== id)), clear: () => setFiles([]) };
+  return { files, reading: busy > 0, add, drop: (id: string) => put(at, (was) => was.filter((f) => f.id !== id)), clear: () => put(at, () => []), /** The conversation goes on by another name. */ carry: (from: string, to: string) => setAll((a) => { if (!a[from]) return a; const { [from]: was = [], ...rest } = a; return { ...rest, [to]: [...(rest[to] ?? []), ...was] }; }) };
 }
 
 export const srcOf = (root: string, f: Attached) => `/api/given?${new URLSearchParams({ root, id: f.id })}`;

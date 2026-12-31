@@ -150,24 +150,29 @@ export const serverRun = async (root: string) => (await stats(root))?.processes.
 
 export const logFiles = (root: string, name = CORE) => ({ out: path.join(root, ".loopar/logs", `${name}-out.log`), err: path.join(root, ".loopar/logs", `${name}-error.log`) });
 
+/** What its files say that it is: at once, and with its code broken. */
+export function aboutFiles(root: string): About {
+  const json = (f: string) => { try { return JSON.parse(fs.readFileSync(path.join(root, f), "utf8")); } catch { return {}; } };
+  const core = json("config/core.json");
+  const production = core.nodeEnv === "production";
+  let names: string[] = [];
+  try { names = fs.readdirSync(path.join(root, "sites"), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(root, "sites", d.name, "config.json"))).map((d) => d.name); } catch { /* none */ }
+  return {
+    contract: 0, version: json("package.json").version || "?", mode: production ? "production" : "development", locked: core.sourceLock ?? production, port: Number(core.port) || 3000, edge: null,
+    sites: names.map((name) => { const c = json(`sites/${name}/config.json`); const domain = c.domain || `${name}.localhost`; return { name, domain, url: `${/(^|\.)localhost$/.test(domain) ? "http" : "https"}://${domain}`, on: c.status === "active", controlPlane: c.controlPlane === true }; }),
+  };
+}
+
 /** What it is. One too old to be asked: what its files say. */
 export async function about(root: string): Promise<About> {
   if (isStudio(root)) return aboutItself(root);
   try { return await call(root, "about", {}, { timeoutMs: 15_000 }); }
   catch (e: any) {
     if (e.code !== "OLD" && e.code !== "BROKEN") throw e;
-    const json = (f: string) => { try { return JSON.parse(fs.readFileSync(path.join(root, f), "utf8")); } catch { return {}; } };
-    const core = json("config/core.json");
-    const production = core.nodeEnv === "production";
-    let names: string[] = [];
-    try { names = fs.readdirSync(path.join(root, "sites"), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(root, "sites", d.name, "config.json"))).map((d) => d.name); } catch { /* none */ }
     // Its own code doesn't load: it may be the framework's, and that is when it has to be worked on.
     let framework = false;
     try { framework = e.code === "BROKEN" && /\bframework\?:/.test(fs.readFileSync(path.join(root, "packages/loopar/bin/agent/contract.ts"), "utf8")); } catch { /* an older one */ }
-    return {
-      ...(framework ? { framework } : {}), contract: 0, version: json("package.json").version || "?", mode: production ? "production" : "development", locked: core.sourceLock ?? production, port: Number(core.port) || 3000, edge: null,
-      sites: names.map((name) => { const c = json(`sites/${name}/config.json`); const domain = c.domain || `${name}.localhost`; return { name, domain, url: `${/(^|\.)localhost$/.test(domain) ? "http" : "https"}://${domain}`, on: c.status === "active", controlPlane: c.controlPlane === true }; }),
-    };
+    return { ...aboutFiles(root), ...(framework ? { framework } : {}) };
   }
 }
 

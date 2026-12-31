@@ -1,8 +1,8 @@
 /** What is at the right, besides the code: the site, what it proposes, what goes up and the log. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { get, hostOf, lasting, nameOf, plural, post, Refused, type AppInfo, type Fact, type Loopar, type Pushing, type Turn } from "./api.ts";
+import { get, hostOf, lasting, nameOf, plural, post, Refused, type AppInfo, type Fact, type Loopar, type Pushing, type Releasing, type Turn } from "./api.ts";
 import { Diff } from "./code.tsx";
-import { Icon, Splitter } from "./pieces.tsx";
+import { Dialog, Field, Icon, Logo, Splitter } from "./pieces.tsx";
 import { Kind } from "./tree.tsx";
 import { Wrap } from "./wrap.tsx";
 
@@ -19,17 +19,30 @@ export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want
   const [way, setWay] = useState("/desk"), [typed, setTyped] = useState("/desk"), is = useRef("/desk");
   const [width, setWidth] = useState<keyof typeof WIDTHS>("Computer");
   const frame = useRef<HTMLIFrameElement>(null);
+  /** The one that is there already: before it draws something, a page is white. */
+  const [here, setHere] = useState("");
   const up = loopar.server?.status === "online";
   const s = sites.find((x) => x.name === site) ?? sites[0];
   useEffect(() => { setWay(is.current); if (s && up) void post<{ url: string }>("preview", { root: loopar.path, site: s.name }).then((r) => setAt({ url: r.url, site: s.name }), () => setAt({ url: "", site: "" })); }, [loopar.path, s?.name, up]);
   useEffect(() => { if (want && sites.some((x) => x.name === want.name)) setSite(want.name); }, [want]);
+  /** The pages it went through, to go back. */
+  const [trail, setTrail] = useState<string[]>([]);
+  useEffect(() => { setTrail([]); }, [at.url, at.site]);
+  const back = () => { const to = trail.at(-2); if (!to) return; setTrail((t) => t.slice(0, -1)); setTyped(to); go(to); };
   const go = (to: string) => { is.current = to; if (frame.current) frame.current.src = `${at.url}${to}`; };
   const reload = () => go(is.current);
   useEffect(() => {
-    const hear = (e: MessageEvent) => { if (e.origin === at.url && e.source === frame.current?.contentWindow && e.data?.studio === "at") { is.current = String(e.data.at); setTyped(is.current); } };
+    const hear = (e: MessageEvent) => { if (e.origin === at.url && e.source === frame.current?.contentWindow && e.data?.studio === "at") {
+      const now = String(e.data.at);
+      is.current = now; setTyped(now);
+      // Back by itself, or one that takes the place of another, isn't one more.
+      setTrail((t) => (t.at(-1) === now ? t : e.data.how === "same" ? [...t.slice(0, -1), now] : e.data.how === "back" && t.at(-2) === now ? t.slice(0, -1) : [...t, now].slice(-50)));
+    } };
     addEventListener("message", hear);
     return () => removeEventListener("message", hear);
   }, [at.url]);
+  // One that never ends of loading is seen as it is.
+  useEffect(() => { if (!at.url || here === at.site) return; const t = setTimeout(() => setHere(at.site), 8000); return () => clearTimeout(t); }, [at.url, at.site, here]);
   // What Studio wrote is seen without asking for it.
   useEffect(() => { if (stamp && at.url) reload(); }, [stamp]);
   if (!s) return <div className="nothing"><p>It has no site that is on. Turn one on from its terminal: <code>loopar tenant on dev</code></p></div>;
@@ -37,12 +50,13 @@ export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want
   return <div className="preview">
     <header>
       {sites.length > 1 && <select aria-label="Site" value={s.name} onChange={(e) => { setSite(e.target.value); setWay(is.current); }}>{sites.map((x) => <option key={x.name}>{x.name}</option>)}</select>}
+      <button aria-label="The page before" title="The page before" disabled={trail.length < 2} onClick={back}><Icon name="back" /></button>
       <form onSubmit={(e) => { e.preventDefault(); const to = typed.startsWith("/") ? typed : `/${typed}`; go(to); }}><span>{hostOf(s)}</span><input aria-label="Address" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} /></form>
       <button aria-label="Load it again" title="Load it again" onClick={reload}><Icon name="again" /></button>
       <div className="pick" role="group" aria-label="Width">{Object.keys(WIDTHS).map((w) => <button key={w} aria-pressed={w === width} onClick={() => setWidth(w as "Phone")}>{w}</button>)}</div>
       <a className="button" href={`${s.url}${typed.startsWith("/") ? typed : "/"}`} target="_blank" rel="noreferrer" title="Open it in the browser" aria-label="Open it in the browser"><Icon name="out" /></a>
     </header>
-    <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} aria-label={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}</div>
+    <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} className={here === at.site ? "" : "unseen"} onLoad={() => setHere(at.site)} aria-label={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}{here !== s.name && <div className="waiting"><Logo moves /><span>Opening {hostOf(s)}</span></div>}</div>
   </div>;
 }
 
@@ -93,7 +107,50 @@ const THINKING = "Writing the message";
 /** What was being written for each, while another is looked at. */
 const written = new Map<string, string>();
 
-export function Push({ root, app, repos, onRepo, stamp, hasModel, onDone, onError }: { root: string; app: string; /** All there are: each has its own commits. */ repos: AppInfo[]; onRepo: (app: string) => void; stamp: number; hasModel: boolean; onDone: () => void; onError: (e: unknown) => void }) {
+const THERE = { published: "is published", running: "is being made and tried on GitHub", failed: "failed on GitHub: it isn't published", none: "is in the repository, and GitHub has published nothing of it yet", unknown: "is the last one" };
+const MARK = { run: "think", ok: "check", fail: "close", wait: "history" } as const;
+
+/** A version of what publishes itself with a tag (engine/release.ts). */
+function Release({ root, app, changed, hasModel, onDone, onAsk }: { root: string; app: string; /** Read again when this is. */ changed: unknown; hasModel: boolean; onDone: () => void; onAsk: (text: string) => void }) {
+  const [r, setR] = useState<Releasing | null>(null), [open, setOpen] = useState(false), [version, setVersion] = useState(""), [notes, setNotes] = useState(""), [busy, setBusy] = useState(""), [error, setError] = useState("");
+  const was = useRef(false), done = useRef(onDone); done.current = onDone;
+  const read = useCallback(() => get<Releasing | null>("release", { root, app }).then((x) => { setR(x); if (was.current && !x?.doing?.on) done.current(); was.current = !!x?.doing?.on; }, () => {}), [root, app]);
+  useEffect(() => { void read(); }, [read, changed]);
+  const on = !!r?.doing?.on, there = r?.there, going = there && (there.state === "running" || (there.state === "none" && r.doing?.tag === there.tag));
+  useEffect(() => { if (!on && !going) return; const t = setInterval(() => { if (on || !document.hidden) void read(); }, on ? 1000 : 60_000); return () => clearInterval(t); }, [on, going, read]);
+  if (!r) return null;
+  const number = r.next.includes(version) ? version : r.next[0]!;
+  const suggest = async () => { setBusy("notes"); try { setNotes((await post<{ notes: string }>("release-notes", { root, app })).notes); } catch (e: any) { setError(e.message); } setBusy(""); };
+  const go = async () => { setBusy("go"); setError(""); try { await post("release", { root, app, version: number, notes }); setOpen(false); setNotes(""); await read(); } catch (e: any) { setError(e.message); } setBusy(""); };
+  const step = (s: { name: string; state: keyof typeof MARK; note?: string }) => <li key={s.name} className={s.state}><Icon name={MARK[s.state]} /><span>{s.name}</span>{s.note && <em>{s.note}</em>}</li>;
+  const job = r.doing, failed = there?.state === "failed" ? there : null;
+  return <section className="release" aria-label="Release">
+    <h4>Release</h4>
+    {job && (job.on || job.error) ? <><p>{job.on ? `Preparing ${job.tag}` : `${job.tag} wasn't published`}</p><ol className="steps">{job.steps.map((s) => step({ name: s.label, state: s.state }))}</ol>{job.error && <p className="bad">{job.error}</p>}</>
+      : <p>{there ? `${there.tag} ${THERE[there.state]}.` : "Nothing is published yet."}{r.version !== r.last && r.next[0] === r.version && ` ${r.version} is waiting.`}</p>}
+    {!job?.on && !job?.error && !!there?.jobs.length && there.state !== "published" && <ol className="steps">{there.jobs.map((j) => step({ ...j, note: j.step }))}</ol>}
+    {!!failed?.problems.length && <p className="bad">{failed.problems.join("\n")}</p>}
+    {r.why && !on && <p className="who">{r.why}</p>}
+    <div className="acts">
+      <button type="button" disabled={on || !!r.why} onClick={() => { setError(""); setOpen(true); }}><Icon name="up" />New release</button>
+      {there?.url && !on && <a href={there.url} target="_blank" rel="noreferrer">See it</a>}
+      {(failed || job?.error) && !on && <button type="button" onClick={() => onAsk(job?.error ? `Releasing ${job.tag} stopped at "${job.steps.at(-1)?.label}":\n${job.error}\n\nFind why, and fix it.` : `The release ${failed!.tag} failed on GitHub:\n${failed!.jobs.filter((j) => j.state === "fail").map((j) => `- ${j.name}${j.step ? `, at "${j.step}"` : ""}`).join("\n")}\n${failed!.problems.join("\n")}\n\nIts workflow is in .github/workflows. Find why, and fix it.`)}>Ask the assistant</button>}
+    </div>
+    {open && <Dialog title="New release" onClose={() => setOpen(false)}>
+      <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        <Field label="Version" note={r.last ? `The last one is ${r.last}, ${plural(r.commits.length, "commit")} ago.` : "It is the first one."}><select value={number} onChange={(e) => setVersion(e.target.value)}>{r.next.map((v) => <option key={v} value={v}>{v}{v === r.version ? ", as package.json says" : ""}</option>)}</select></Field>
+        <div className="field notes"><span>What it brings</span><div className="message"><textarea aria-label="What it brings" rows={9} value={notes} placeholder="It is read where it is downloaded" onChange={(e) => setNotes(e.target.value)} />
+          <button type="button" className={busy === "notes" ? "thinking" : ""} aria-label="Write it with AI" title={hasModel ? "Write it with AI, from its commits" : "To write it with AI, choose a model first"} disabled={!hasModel || !!busy} onClick={() => void suggest()}><Icon name="spark" /></button></div></div>
+        <p className="fine">Its checks and tests run here first. Then {tagged(number)} is pushed, and GitHub makes it and publishes it for everybody. A version that somebody downloaded can't be taken back.</p>
+        {error && <p className="bad">{error}</p>}
+        <div className="acts"><button className="yes" disabled={!!busy || !notes.trim()}>{busy === "go" ? "Starting" : `Publish ${number}`}</button><button type="button" onClick={() => setOpen(false)}>Cancel</button></div>
+      </form>
+    </Dialog>}
+  </section>;
+}
+const tagged = (version: string) => `v${version}`;
+
+export function Push({ root, app, repos, onRepo, stamp, hasModel, onDone, onAsk, onError }: { /** Words for the assistant, for you to send. */ onAsk: (text: string) => void; root: string; app: string; /** All there are: each has its own commits. */ repos: AppInfo[]; onRepo: (app: string) => void; stamp: number; hasModel: boolean; onDone: () => void; onError: (e: unknown) => void }) {
   const [q, setQ] = useState<Pushing | null>(null);
   const [error, setError] = useState("");
   const [on, setOn] = useState(new Set<string>());
@@ -146,6 +203,7 @@ export function Push({ root, app, repos, onRepo, stamp, hasModel, onDone, onErro
         {secrets && <div className="told bad"><p>There seem to be keys in it: {secrets.slice(1)}. A key in a repository stays in its history.</p><button type="button" onClick={() => void send(secrets[0] === "c", true)}>Send it anyway</button></div>}
         <div className="acts"><button className="yes" disabled={!!busy || !q.remote || (!chosen.length && !q.ahead)}><Icon name="up" />{busy || (chosen.length ? `Commit and push${next ? ` ${next}` : ""}` : "Push")}</button>{chosen.length > 0 && <button type="button" disabled={!!busy} onClick={() => void send(true)}>Only commit</button>}</div>
       </form>
+      <Release key={`${root} ${app}`} root={root} app={app} changed={q} hasModel={hasModel} onDone={() => { onDone(); read(); }} onAsk={onAsk} />
     </nav>
     <Splitter name="list" label="Width of the list" />
     <section>{diff ? <><p className="where"><span>{diff.path}</span><Wrap /></p><Diff key={`${diff.path}${stamp}`} {...diff} /></> : <div className="nothing"><p>{file ? "This file isn't text that can be shown." : "Choose a file to see what changed in it."}</p></div>}</section>

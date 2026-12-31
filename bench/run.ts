@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { isLoopar } from "../studio/loopar/instances.ts";
-import { chosen, money, readConfig, spentThisMonth } from "../studio/engine/settings.ts";
+import { chosen, ready, money, readConfig, spentThisMonth } from "../studio/engine/settings.ts";
 import { create, read, type Session } from "../studio/engine/session.ts";
 import { work } from "../studio/engine/run.ts";
 import { readSource } from "../studio/lib/source-reader.ts";
@@ -115,7 +115,7 @@ async function one(task: BenchTask, guide: boolean): Promise<Result> {
   makeApp(task);
   const from = Date.now();
   const run = async (data: any): Promise<Session> => {
-    const s = create(ROOT, { app: APP, text: "", ...data });
+    const s = create(ROOT, { app: APP, text: "", use: arg("model"), ...data });
     s.pid = process.pid;
     await work(ROOT, s, new AbortController().signal);
     return read(ROOT, s.id)!;
@@ -160,7 +160,8 @@ async function main() {
     return;
   }
 
-  const model = chosen();
+  const wanted = arg("model"), model = chosen(readConfig(), "", wanted);
+  if (wanted && model?.id !== wanted) throw new Error(`There is no key for ${wanted}. There is for: ${ready().map((m) => m.id).join(", ")}`);
   if (!model) throw new Error("Choose Studio's model first: open loopar, /model.");
   const config = readConfig(), times = Math.min(10, Math.max(1, Number(arg("times")) || 1));
   const ways = arg("with") ? [true] : arg("without") ? [false] : [false, true];

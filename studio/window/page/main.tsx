@@ -18,6 +18,7 @@ import { flipWrap } from "./wrap.tsx";
 /** The commands that are for a whole Loopar. */
 const OF_LOOPAR = ["/new", "/update", "/start", "/restart", "/stop"];
 type Tab = "site" | "code" | "proposal" | "push" | "log" | "server";
+const TABS = { site: "globe", code: "code", proposal: "compareTab", push: "branch", log: "lines", server: "server" } as const;
 
 /** Asked again and again while the page is looked at. */
 function useEvery(fn: () => void, ms: number, on = true) {
@@ -49,7 +50,7 @@ function Side({ folded, onFold, state, root, spread, onSpread, onSlot, onPick, o
     <nav aria-label="Loopars and their files">{state.loopars.map((l) => { const on = l.path === root, open = on && spread && !l.gone; return <section key={l.path}>
       <div className={`loopar ${on ? "on" : ""}`}>
         <button className="loopar-fold" aria-label={`${open ? "Collapse" : "Expand"} ${l.name}`} title={`${open ? "Collapse" : "Expand"} ${l.name}`} aria-expanded={open} onClick={() => (on ? onSpread() : onPick(l.path))}><Icon name="chevron" /></button>
-        <button className="loopar-name" title={`${l.folder}${l.studio ? "\nLoopar Studio itself" : l.coreShut ? `\n${l.coreShut}` : ""}`} onClick={() => { if (!on) onName(l.path); }}><i className={`lamp ${l.studio ? "off" : l.busy ? "busy" : l.server?.status ?? "off"}`} /><span>{l.name}</span>{l.mode === "production" && !l.studio && <small className="is">production</small>}<small>{l.studio ? (l.gone ? "gone" : "itself") : serverWord(l) || (l.port && `:${l.port}`)}</small></button>
+        <button className="loopar-name" title={`${l.folder}${l.studio ? "\nLoopar Studio itself" : l.coreShut ? `\n${l.coreShut}` : ""}`} onClick={() => onName(l.path)}><i className={`lamp ${l.studio ? "off" : l.busy ? "busy" : l.server?.status ?? "off"}`} /><span>{l.name}</span>{l.mode === "production" && !l.studio && <small className="is">production</small>}<small>{l.studio ? (l.gone ? "gone" : "itself") : serverWord(l) || (l.port && `:${l.port}`)}</small></button>
       </div>
       {open && <div className="explorer" ref={onSlot} />}
     </section>; })}
@@ -60,7 +61,7 @@ function Side({ folded, onFold, state, root, spread, onSpread, onSlot, onPick, o
 
 // ─── what is written ─────────────────────────────────────────────────────────
 
-function Composer({ root, attach, look, onDrop, commands, hint, busy, draft, setDraft, onSend }: { root: string; attach: ReturnType<typeof useAttach>; look: Look | null; onDrop: () => void; commands: Command[]; hint: string; busy: boolean; draft: string; setDraft: (t: string) => void; onSend: (text: string) => void }) {
+function Composer({ models, using, onUse, root, attach, look, onDrop, commands, hint, busy, draft, setDraft, onSend }: { models: State["models"]; /** The model of this conversation. */ using: string; onUse: (id: string) => void; root: string; attach: ReturnType<typeof useAttach>; look: Look | null; onDrop: () => void; commands: Command[]; hint: string; busy: boolean; draft: string; setDraft: (t: string) => void; onSend: (text: string) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [at, setAt] = useState(0);
   const [shut, setShut] = useState(false);
@@ -84,7 +85,7 @@ function Composer({ root, attach, look, onDrop, commands, hint, busy, draft, set
       else if (found.length && (e.key === "Tab" || e.key === "Enter") && found[at]![0] !== draft) { e.preventDefault(); take(found[at]![0]); }
       else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
     }} />
-    <div className="under"><AttachButton disabled={busy} onPick={(f) => { void attach.add(f); box.current?.focus(); }} /><button type="button" className="tool" aria-pressed={found.length > 0} title="What it can do: check it, repair it…" disabled={busy || (!!draft && !draft.startsWith("/"))} onClick={() => { setShut(false); setDraft(found.length ? "" : "/"); box.current?.focus(); }}>/ Commands</button><button className="yes" aria-label="Send" disabled={!ready}><Icon name="send" /></button></div>
+    <div className="under"><AttachButton disabled={busy} onPick={(f) => { void attach.add(f); box.current?.focus(); }} /><button type="button" className="tool" aria-pressed={found.length > 0} title="What it can do: check it, repair it…" disabled={busy || (!!draft && !draft.startsWith("/"))} onClick={() => { setShut(false); setDraft(found.length ? "" : "/"); box.current?.focus(); }}>/ Commands</button>{models.length > 1 && <select className="using" aria-label="The model for this conversation" title="The model for this conversation" value={using} disabled={busy} onChange={(e) => onUse(e.target.value)}>{models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>}<button className="yes" aria-label="Send" disabled={!ready}><Icon name="send" /></button></div>
   </form>;
 }
 
@@ -131,7 +132,13 @@ function App() {
   const [tab, setTab] = useState<Tab>(kept("tab", "site"));
   const [file, setFile] = useState("");
   const [place, setPlace] = useState<Place | null>(null);
-  const [draft, setDraft] = useState("");
+  /** What is being written in each conversation, and in a new one of each Loopar: it is there when you come back. */
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => kept("drafts", {})), fresh = `${root} new`, writing = open ? `${open.root} ${open.id}` : fresh, draft = drafts[writing] ?? "";
+  const write = (key: string, to: string | ((was: string) => string)) => setDrafts((all) => { const { [key]: was = "", ...rest } = all, next = typeof to === "string" ? to : to(was); return next ? { ...rest, [key]: next } : rest; });
+  const setDraft = (to: string | ((was: string) => string)) => write(writing, to);
+  useEffect(() => { const t = setTimeout(() => keep("drafts", Object.fromEntries(Object.entries(drafts).slice(-40))), 300); return () => clearTimeout(t); }, [drafts]);
+  /** The model you chose for what comes next in one of them. */
+  const [uses, setUses] = useState<Record<string, string>>({}), use = uses[writing];
   const [dialog, setDialog] = useState<"model" | "another" | "trash" | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [told, setTold] = useState<{ text: string; bad: boolean } | null>(null);
@@ -212,12 +219,17 @@ function App() {
 
   // ─ the conversation that is open
   const last = turns.at(-1) ?? null;
+  const attach = useAttach(root, writing, say), carryFiles = useRef(attach.carry);
+  carryFiles.current = attach.carry;
+  const carry = useCallback((from: string, to: string) => { setDrafts((all) => { if (!all[from]) return all; const { [from]: was, ...rest } = all; return { ...rest, [to]: rest[to] ? `${rest[to]}\n${was}` : was! }; }); carryFiles.current(from, to); }, []);
   const read = useCallback(async () => {
     if (!open) return;
     try {
       const t = await get<Turn[]>("thread", open), end = t.at(-1);
       // It went on by itself, where it is made.
-      if (end?.next) { if (end.command) setStamp((n) => n + 1); setOpen({ root: open.root, id: end.next }); return; }
+      if (end?.next) { carry(`${open.root} ${open.id}`, `${open.root} ${end.next}`); if (end.command) setStamp((n) => n + 1); setOpen({ root: open.root, id: end.next }); return; }
+      // It went on while another was looked at: what was being written comes with it.
+      for (const x of t) if (x.id !== open.id) carry(`${open.root} ${x.id}`, `${open.root} ${open.id}`);
       setTurns((was) => {
         const before = was.at(-1);
         if (end && before?.id === end.id && before.status === "running" && end.status !== "running") { setTimeout(() => ended(end)); }
@@ -249,14 +261,14 @@ function App() {
     if (live && (!app || live.app === app)) setOpen({ root, id: live.id });
   }, [apps, root, app]);
 
-  const attach = useAttach(root, say), dropping = useDrop(!!l && !l.gone && !past && open?.root !== MACHINE && !sending && last?.status !== "running", (f) => void attach.add(f));
-  const pick = (r: string, a: string, spread = true) => { attach.clear(); setRoot(r); setApp(a); setRepo(""); setSpread(spread); setOpen(null); setPast(false); setPlace(null); setDraft(""); chosen.current = ""; if (tab === "proposal") setTab("site"); };
-  const went = (r: string, t: Turn) => { setTurns((all) => [...all, t]); setOpen({ root: r, id: t.id }); if (r === root && t.app && t.app !== app) setApp(t.app); void loadApps(); };
+  const dropping = useDrop(!!l && !l.gone && !past && open?.root !== MACHINE && !sending && last?.status !== "running", (f) => void attach.add(f));
+  const pick = (r: string, a: string, spread = true) => { setRoot(r); setApp(a); setRepo(""); setSpread(spread); setOpen(null); setPast(false); setPlace(null); chosen.current = ""; if (tab === "proposal") setTab("site"); };
+  const went = (r: string, t: Turn) => { setUses(({ [writing]: _, ...rest }) => rest); setTurns((all) => [...all, t]); setOpen({ root: r, id: t.id }); if (r === root && t.app && t.app !== app) setApp(t.app); void loadApps(); };
   const send = async (text: string, whole = false, picture?: string) => {
     const turn = /^\/(start|stop|restart)\s*$/.exec(text);
     if (turn) { setDraft(""); return power(turn[1]!); }
     setSending(true);
-    try { const t = await post<Turn>("ask", { root, app, text, session: open?.root === root ? open.id : undefined, look: whole ? null : look, picture, attached: whole ? undefined : attach.files.map((f) => f.id) }); if (!whole) attach.clear(); setPast(false); if (!open) setTurns([]); setDraft(""); went(root, t); }
+    try { const t = await post<Turn>("ask", { root, app, text, use, session: open?.root === root ? open.id : undefined, look: whole ? null : look, picture, attached: whole ? undefined : attach.files.map((f) => f.id) }); if (!whole) attach.clear(); setPast(false); if (!open) setTurns([]); setDraft(""); went(root, t); }
     catch (e) { say(e); }
     setSending(false);
   };
@@ -276,7 +288,7 @@ function App() {
   /** What is pressed says what is asked about; what is of no app, about all of it. */
   function onPart(part: string) { const of = l?.studio ? STUDIO : part; if (!of || here.apps.some((a) => a.name === of)) setApp(of); }
   const doing: Doing = {
-    next: (id, what, picked) => { void post<Turn>("next", { root: open!.root === MACHINE ? root : open!.root, session: id, what, picked }).then((t) => went(root, t), say); },
+    next: (id, what, picked) => { void post<Turn>("next", { root: open!.root === MACHINE ? root : open!.root, session: id, what, picked, use }).then((t) => went(root, t), say); },
     stop: (id) => { void post("stop", { root: open!.root, id }).then(() => void read(), say); },
     review: (l) => void send(`How does ${l.at} look${l.phone ? " on a phone" : ""}? Review its picture.`, true, l.shot),
     discard: (id) => { void post("discard", { root: open!.root, id }).then(() => { void read(); void loadApps(); }, say); },
@@ -304,20 +316,21 @@ function App() {
   const look = shown === "code" && !alone ? inFront : null, first = turns[0];
 
   if (lost) return <main className="alone"><Logo /><p>{lost}</p>{reconnect && <button className="yes" autoFocus onClick={reconnect}>Open it again</button>}</main>;
-  if (!state) return <main className="alone"><Logo /></main>;
-  const tabs = ([["site", "Site", ""], ["code", "Code", ""], ...(proposal ? [["proposal", "Proposal", proposal.diffs!.length] as [Tab, string, number]] : []), ...(repos.length && !l?.locked ? [["push", "Push", changes || ""] as [Tab, string, string | number]] : []), ["log", "Log", ""], ["server", "Server", l ? [...l.clashes, l.error].filter(Boolean).length || "" : ""]] as [Tab, string, string | number][]).filter(([id]) => !l?.studio || !["site", "log", "server"].includes(id));
+  if (!state) return <main className="coming"><Logo moves /></main>;
+  // The site at the end: with the terminal, it is what shows what the rest does.
+  const tabs = ([["code", "Code", ""], ...(proposal ? [["proposal", "Proposal", proposal.diffs!.length] as [Tab, string, number]] : []), ...(repos.length && !l?.locked ? [["push", "Push", changes || ""] as [Tab, string, string | number]] : []), ["log", "Log", ""], ["server", "Server", l ? [...l.clashes, l.error].filter(Boolean).length || "" : ""], ["site", "Site", ""]] as [Tab, string, string | number][]).filter(([id]) => !l?.studio || !["site", "log", "server"].includes(id));
   const machine = state.machine && state.machine.task === "install" && (state.machine.status === "running" || Date.now() - (state.machine.endedAt ?? 0) < 600_000) ? <p className="aftermath"><button className="link" onClick={() => setOpen({ root: MACHINE, id: state.machine!.id })}>{state.machine.status === "running" ? "A Loopar is being installed" : "See the last install"}</button></p> : null;
 
   return <div className={`panels ${folded.left ? "no-left" : ""} ${folded.right ? "no-right" : ""}`}>
-    <Side folded={folded.left} onFold={() => fold("left")} state={state} root={root} spread={spread} onSpread={() => { if (!l?.studio) setApp(""); setSpread(!spread); }} onSlot={setSlot} onPick={(r) => pick(r, "")} onName={(r) => pick(r, "", false)} onAnother={() => setDialog("another")} />
+    <Side folded={folded.left} onFold={() => fold("left")} state={state} root={root} spread={spread} onSpread={() => { if (!l?.studio) setApp(""); setSpread(!spread); }} onSlot={setSlot} onPick={(r) => pick(r, "")} onName={(r) => { if (r !== root) return pick(r, "", false); setApp(""); setOpen(null); setPast(false); if (tab === "proposal") setTab("site"); }} onAnother={() => setDialog("another")} />
     <Splitter name="left" label="Width of the menu" />
     <section className="work">
       {l && !l.gone ? <>
-        <header className="tabs">{folded.left && <Fold side="left" folded kind={live ? "live" : [...waiting].some(Boolean) ? "waits" : undefined} onFold={() => fold("left")} />}<div role="tablist">{tabs.map(([id, name, n]) => <button key={id} role="tab" aria-selected={id === shown} onClick={() => { setTab(id); if (id === "code" && tab !== "code") setSpread(true); }}>{name}{n !== "" && <small>{n}</small>}</button>)}</div><button className="fold-panel" aria-pressed={terms} aria-label="Terminals" title={`${terms ? "Hide" : "Show"} the terminals (Ctrl+\`)`} onClick={() => setTerms(!terms)}><Icon name="terminal" /></button>{folded.right && <Fold side="right" folded kind={working ? "live" : last?.waits ? "waits" : undefined} onFold={() => fold("right")} />}</header>
+        <header className="tabs">{folded.left && <Fold side="left" folded kind={live ? "live" : [...waiting].some(Boolean) ? "waits" : undefined} onFold={() => fold("left")} />}<div role="tablist">{tabs.map(([id, name, n]) => <button key={id} role="tab" className={id === "site" ? "apart" : ""} aria-selected={id === shown} onClick={() => { setTab(id); if (id === "code" && tab !== "code") setSpread(true); }}><Icon name={TABS[id]} />{name}{n !== "" && <small>{n}</small>}</button>)}</div><button className="fold-panel" aria-pressed={terms} aria-label="Terminals" title={`${terms ? "Hide" : "Show"} the terminals (Ctrl+\`)`} onClick={() => setTerms(!terms)}><Icon name="terminal" /></button>{folded.right && <Fold side="right" folded kind={working ? "live" : last?.waits ? "waits" : undefined} onFold={() => fold("right")} />}</header>
         {!l.studio && <div className="panel" hidden={shown !== "site"}><Preview key={l.path} loopar={l} want={want} stamp={stamp} onPower={(w) => void power(w)} /></div>}
-        <div className="panel" hidden={shown !== "code"}><Code key={root} root={root} app={app} apps={here.apps} live={live} waiting={waiting} locked={l.locked} place={place} shown={shown === "code"} slot={slot} onShow={() => setTab("code")} changed={changes} stamp={stamp} up={l.server?.status === "online"} onRestart={doing.restart} onPart={onPart} onNewApp={() => { fold("right", false); setPast(false); setOpen(null); setApp(""); setDraft("/new "); setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()); }} onPush={doing.push} onSite={(name) => { setWant({ name, at: Date.now() }); setTab("site"); }} onTrash={() => setDialog("trash")} onLook={setInFront} onAsk={setQuestion} onError={say} /></div>
+        <div className="panel" hidden={shown !== "code"}><Code key={root} root={root} app={app} apps={here.apps} live={live} waiting={waiting} locked={l.locked} place={place} shown={shown === "code"} slot={slot} onShow={() => setTab("code")} changed={changes} stamp={stamp} up={l.server?.status === "online"} onRestart={doing.restart} onPart={onPart} onNewApp={() => { fold("right", false); setPast(false); setOpen(null); setApp(""); write(fresh, (was) => (was.startsWith("/new") ? was : `/new ${was}`)); setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()); }} onPush={doing.push} onSite={(name) => { setWant({ name, at: Date.now() }); setTab("site"); }} onTrash={() => setDialog("trash")} onLook={setInFront} onAsk={setQuestion} onError={say} /></div>
         {shown === "proposal" && proposal && <div className="panel"><Proposal root={root} turn={proposal} file={file} onFile={setFile} /></div>}
-        {shown === "push" && upTo && <div className="panel"><Push key={`${root} ${upTo.name}`} root={root} app={upTo.name} repos={repos} onRepo={setRepo} stamp={stamp} hasModel={!!state.model} onDone={() => void loadApps()} onError={say} /></div>}
+        {shown === "push" && upTo && <div className="panel"><Push key={`${root} ${upTo.name}`} root={root} app={upTo.name} repos={repos} onRepo={setRepo} stamp={stamp} hasModel={!!state.model} onAsk={(text) => { doing.leave(); setPast(false); onPart(upTo.name); fold("right", false); write(fresh, text); }} onDone={() => void loadApps()} onError={say} /></div>}
         {shown === "log" && <div className="panel"><Log root={root} onError={say} /></div>}
         {shown === "server" && <div className="panel"><Server l={l} see={see} onRun={(of, name) => { void post<{ id: string }>("mend", { root, of, name }).then((t) => { setTerm({ id: t.id, at: Date.now() }); setTerms(true); }, say); }} onPower={asking} onSee={(name) => { setWant({ name, at: Date.now() }); setTab("site"); }} /></div>}
         <Terminals key={l.path} root={root} app={app} studio={l.studio} open={terms} want={term} full={terms && fullTerms} onFull={setFullTerms} onHide={() => setTerms(false)} onError={say} onAsk={(text) => { fold("right", false); setPast(false); setDraft((d) => `${d.trim() ? `${d.trimEnd()}\n\n` : ""}In the terminal:\n${text.trim().slice(-4000)}\n\n`); setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus()); }} />
@@ -336,7 +349,7 @@ function App() {
       {past && l ? <History key={`${root} ${app}`} list={here.sessions} app={app} file={shown === "code" ? inFront?.file ?? "" : ""} onOpen={openPast} onRemove={removing} />
         : open ? <Thread turns={turns} root={open.root} doing={doing} /> : l ? (app ? <AppHome folder={l.folder} production={l.locked} shut={l.coreShut} onBuild={doing.build} app={app} file={shown === "code" ? inFront?.file ?? "" : ""} onAll={() => setPast(true)} info={info} brief={brief} commands={state.commands} onAsk={(c) => { if (c === "/analyze") void send(c, true); else setDraft(`${c} `); }} onPush={() => setTab("push")} onOpen={openPast} /> : <LooparHome l={l} onStanding={() => { setTab("server"); setSee(Date.now()); }} onAll={() => setPast(true)} brief={brief} machine={machine} onAsk={(c) => { if (c === "/update") void send(c); else setDraft(c); }} onOpen={openPast} onForget={() => { void post("forget", { root }).then(loadState); }} />)
         : <div className="home"><h2>No Loopar yet</h2><p>Each one adds itself when its server starts. Install the first one, or add one that is here already.</p><div className="acts"><button className="yes" onClick={() => setDialog("another")}>Install one</button></div>{machine}</div>}
-      {l && !l.gone && !past && open?.root !== MACHINE && <Composer root={root} attach={attach} look={look} onDrop={() => setAlone(true)} commands={state.commands.filter(([c, , inner]) => (l.studio ? c === "/analyze" : app || inner || OF_LOOPAR.includes(c)))} busy={sending || working} draft={draft} setDraft={setDraft} onSend={(t) => void send(t)}
+      {l && !l.gone && !past && open?.root !== MACHINE && <Composer models={state.models} using={use ?? (open && last?.using) ?? (app === FRAMEWORK || app === STUDIO ? state.usual.framework : state.usual.app)} onUse={(id) => setUses((all) => ({ ...all, [writing]: id }))} root={root} attach={attach} look={look} onDrop={() => setAlone(true)} commands={state.commands.filter(([c, , inner]) => (l.studio ? c === "/analyze" : app || inner || OF_LOOPAR.includes(c)))} busy={sending || working} draft={draft} setDraft={setDraft} onSend={(t) => void send(t)}
         hint={working ? "It is working on it" : open ? (last?.plan || proposal ? "Say what to change of it" : "Go on with it") : app ? `Ask${look ? " about it" : ""}, or say what to change` : "Ask about this Loopar, or /new to make an app"} />}
     </main>
     {dialog === "model" && <Model onClose={() => setDialog(null)} onSaved={() => { void loadState(); setTold({ text: "Saved", bad: false }); }} />}

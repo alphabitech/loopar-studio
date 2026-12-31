@@ -8,7 +8,7 @@ import { Kind } from "./tree.tsx";
 import { Line, Words } from "./words.tsx";
 
 export interface Doing {
-  next: (id: string, what: "approve" | "fix" | "correct" | "ran", picked?: number[]) => void;
+  next: (id: string, what: "approve" | "fix" | "correct" | "ran" | "stronger", picked?: number[]) => void;
   stop: (id: string) => void;
   discard: (id: string) => void;
   /** The command it asked for, in a terminal. */
@@ -114,6 +114,9 @@ function Checks({ t, doing }: { t: Turn; doing: Doing }) {
   return <ul className="findings">{bad.flatMap((c) => (c.problems.length ? c.problems.slice(0, 12).map((p, i) => <li key={`${c.name}${i}`} className="high"><p>{p.text}</p>{p.line > 0 && <button className="link" onClick={() => doing.open(p.file, p.line)}>{p.file}:{p.line}</button>}</li>) : [<li key={c.name} className="high"><b>{c.name}: {c.note}</b>{c.output && <pre>{c.output.slice(-1500)}</pre>}</li>]))}</ul>;
 }
 
+/** The one in use isn't getting it right, and there is another above it. */
+const Stronger = ({ t, doing }: { t: Turn; doing: Doing }) => (t.higher ? <button onClick={() => doing.next(t.id, "stronger")}>Try with {t.higher}</button> : null);
+
 function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   const yes = (label: string, what: "approve" | "correct" = "approve") => <button className="yes" autoFocus onClick={() => doing.next(t.id, what)}>{label}</button>;
   const discard = <button onClick={() => doing.discard(t.id)}>Discard</button>;
@@ -135,14 +138,15 @@ function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   if (t.applied && (t.task === "apply" || t.task === "build")) {
     const bad = t.checks?.some((c) => !c.ok);
     return <div className="acts">
-      {bad || t.doubt ? t.corrects && yes("Correct it", "correct") : null}
+      {(bad || t.doubt) && t.corrects ? yes(t.by ? `Correct it with ${t.by}` : "Correct it", "correct") : null}
+      <Stronger t={t} doing={doing} />
       {!bad && t.app === STUDIO && <button className="yes" onClick={doing.build}>Build it</button>}
       {!bad && t.task === "apply" && <button className={t.doubt || t.app === STUDIO ? "" : "yes"} onClick={() => doing.push(t.app)}><Icon name="up" />Push</button>}
       {t.stale && <button onClick={doing.restart}><Icon name="again" />Restart the server</button>}
       <button onClick={() => doing.undo(t.app)}><Icon name="undo" />Undo</button>
     </div>;
   }
-  return null;
+  return t.higher ? <div className="acts"><Stronger t={t} doing={doing} /></div> : null;
 }
 
 const ENDED = (c: NonNullable<Turn["command"]>, skipped?: boolean) => (skipped ? "Skipped" : c.state === "running" ? "Running" : c.state !== "done" ? "" : c.stopped ? "Stopped" : c.code ? `Ended with ${c.code}` : "Ended well");
@@ -158,10 +162,11 @@ function Asked({ t }: { t: Turn }) {
 
 const kindOf = (t: Turn, last: boolean) => (t.status === "running" || (last && t.command?.state === "running") ? "live" : t.status === "failed" || t.checks?.some((c) => !c.ok && t.applied) ? "bad" : last && t.waits ? "waits" : "done");
 
-function One({ t, last, looks, files, root, doing }: { t: Turn; last: boolean; /** What was in front is told when it changes. */ looks: boolean; /** Those the conversation knows. */ files: string[]; root: string; doing: Doing }) {
+function One({ t, by, last, looks, files, root, doing }: { t: Turn; /** The model, where it changes. */ by: string; last: boolean; /** What was in front is told when it changes. */ looks: boolean; /** Those the conversation knows. */ files: string[]; root: string; doing: Doing }) {
   return <article className={`turn ${last ? "last" : ""}`}>
     <Diamond kind={kindOf(t, last)} />
     <h3>{askedOf(t)}</h3>
+    {by && !t.title.includes(by) && <p className="by">{by}</p>}
     {t.look && looks && <button className="with" title={t.look.file} onClick={() => doing.open(t.look!.file, t.look!.from)}><Kind path={t.look.file} />{t.look.file.split("/").at(-1)}{linesOf(t.look)}</button>}
     {!!t.attached?.length && <Given files={t.attached} root={root} />}
     <Steps t={t} />
@@ -187,6 +192,6 @@ export function Thread({ turns, root, doing }: { turns: Turn[]; root: string; do
   const files = [...new Set(turns.flatMap((t) => [...(t.seen ?? []), ...(t.diffs ?? []).map((d) => d.path), ...(t.look ? [t.look.file] : [])]))];
   const front = (t?: Turn) => (t?.look ? `${t.look.file} ${t.look.from} ${t.look.to}` : "");
   return <div className="thread" ref={box} onScroll={(e) => { const b = e.currentTarget; near.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
-    {turns.map((t, i) => <One key={t.id} t={t} root={root} files={files} looks={front(t) !== front(turns[i - 1])} last={t === last} doing={doing} />)}
+    {turns.map((t, i) => <One key={t.id} t={t} by={t.model && t.model !== (turns.slice(0, i).findLast((x) => x.model)?.model ?? (t.use ? "" : t.model)) ? t.model : ""} root={root} files={files} looks={front(t) !== front(turns[i - 1])} last={t === last} doing={doing} />)}
   </div>;
 }

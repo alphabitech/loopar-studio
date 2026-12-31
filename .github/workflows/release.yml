@@ -1,4 +1,4 @@
-# A version: set it in package.json, commit, and push its tag (v1.0.1).
+# A version: Release in Loopar Studio, or its tag (v1.0.1) pushed by hand, the same as package.json says.
 name: Release
 on:
   push:
@@ -49,9 +49,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist }
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "loopar ${GITHUB_REF_NAME#v}" --generate-notes
+      # What its tag says, as Studio writes it; one made without words gets its commits.
+      - name: Its notes
+        run: |
+          git fetch --quiet --force --depth=1 origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then git tag --list --format='%(contents)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"; fi
+      - run: |
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then set -- --notes-file "$RUNNER_TEMP/notes.md"; else set -- --generate-notes; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "loopar ${GITHUB_REF_NAME#v}" "$@"
         env: { GH_TOKEN: "${{ github.token }}" }
 
   # GitHub's Macs may take long, or never come: they try it too, but nothing waits for them.

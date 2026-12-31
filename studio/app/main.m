@@ -85,9 +85,14 @@ static NSString *run(NSString *program, NSArray<NSString *> *arguments, NSTimeIn
   return nil;
 }
 
+/** While the program starts: the same that its page draws until it is there (page/index.html), so that one follows the other. */
+static NSString *const COMING = @"<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><style>html{background:light-dark(#f1eff7,#201e2b)}.coming{position:fixed;inset:0;display:grid;place-content:center}.coming svg{width:54px;height:40px}.full{fill:#bd34fe}.hollow{fill:none;stroke:light-dark(#16161f,#eceaf4);stroke-width:3}.coming .full{animation:ahead 1.1s ease-in-out infinite alternate}.coming .hollow{animation:behind 1.1s ease-in-out infinite alternate}@keyframes ahead{to{transform:translateX(-4px)}}@keyframes behind{to{transform:translateX(4px)}}@media (prefers-reduced-motion:reduce){.coming *{animation:none!important}}</style><div class=\"coming\"><svg viewBox=\"0 0 32 24\" aria-hidden=\"true\"><path d=\"M20 1 31 12 20 23 9 12Z\" class=\"full\"/><path d=\"M12 3.500 20.500 12 12 20.500 3.500 12Z\" class=\"hollow\"/></svg></div>";
+
 - (void)connect {
   if (self.connecting) return;
   self.connecting = YES;
+  // With nothing in it yet, or with what went wrong the last time.
+  if (!self.web.URL.host.length) [self.web loadHTMLString:COMING baseURL:nil];
   NSString *folder = self.folder;
   self.folder = nil;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

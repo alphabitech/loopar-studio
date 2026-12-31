@@ -30,6 +30,8 @@ Read README.md first: what it does and how it is made.
 - Each step says what it was (`did`, in `studio/engine/session.ts`): it is what is told of the work in a line, once it is done.
 - A conversation with the model goes on from its own messages (`studio/engine/kept.ts`), and what was sent is never rewritten: a different word near the start, or a tool more, and the provider's cache is lost. What changes from one time to the next (what is open, what happened since) goes at the end, as a message.
 - An extension is only text: nothing of it is run.
+- Which model goes on is `studio/engine/ladder.ts`, by what the checks and the user said, never by what a model thinks of itself. How strong each is (`power`) and its price are written in `settings.ts`: a new model of the list needs both.
+- Releasing (`studio/engine/release.ts`) is only of the user: no tool of the model starts it. What is published is made on GitHub, from the tag.
 - A command the model wants is asked for (`studio/engine/command.ts`) and run by the user, in a terminal of the window: the model runs nothing.
 - Studio is worked on from Studio (`studio/engine/itself.ts`): its folder is one more of the list, with no server, sites nor apps, its checks are `bun run check` and `bun run test`, and what is kept of that work is out of its repository, that is public. What is of a Loopar asks `isStudio` or `whole` first.
 - In the page, purple is for what waits for you, and only that.

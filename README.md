@@ -107,6 +107,8 @@ commands/*.md      # /name, > what it does, and what is asked, with $ARGS where 
 
 **What the model sees.** Code, whole. Settings (`config/`, `sites/<site>/config…`), without the values of their keys. Of an `.env`, which names it has. Nothing of what the sites keep, nor of what programs make: for that it asks how the project stands (libraries that aren't installed, a build of other code, a site whose database doesn't answer), the same that is seen in Server, without an AI and with the server down.
 
+**When it doesn't get it right.** You work with one model, and stronger ones of the same account wait for when they are needed. If the checks fail twice after what it wrote, or you say twice that it still isn't right, in any language, the next one goes on by itself, told what was tried and not to trust it. It stays for that conversation, under the same limits; a new one starts with the usual model. How far it may go up is in Model: with GPT-6 Luna, up to GPT-6.2 Sol, unless you choose otherwise; one above that is offered with a button. Under what you write you can choose the model of a conversation yourself.
+
 **The framework** is changed where it is developed: in a Loopar in development whose repository is on a branch. At a version it is only read, because a version doesn't change: open a branch from it, and publish the next one. In production no code is written, by hand nor by the model: it is looked into and brought back, and only its settings are changed, by hand, after asking.
 
 ## How it is made
@@ -151,12 +153,14 @@ bun run test    # those that need a Loopar use LOOPAR_DIR, or ../loopar
 
 What changes in `manager/` is used at once; after changing `studio/`, `bun run build` again: what is open keeps the one from before until it closes. `sh install.sh` alone does only the command.
 
-**Does the model do it well?** `bun run bench` asks yours for seven real changes to a small app (a car workshop), with the guide and without it, and tells how many come out right and what each costs. Each is checked with a test the model doesn't see. It spends on your account, up to the limit of a task each; `bun run bench --only=deliver` tries one, `bun run bench --check` is free and only proves the tests.
+**Does the model do it well?** `bun run bench` asks yours for seven real changes to a small app (a car workshop), with the guide and without it, and tells how many come out right and what each costs. Each is checked with a test the model doesn't see. It spends on your account, up to the limit of a task each; `bun run bench --only=deliver` tries one, `--model=sol` measures another of the list, `bun run bench --check` is free and only proves the tests.
 
-**A new version.** Set it in `package.json`, commit, and push its tag. The command is brought from the branch, so it is out with the push; Studio, with the tag:
+**A new version.** In Loopar Studio, with this folder open: Push › New release. It asks for the number and what it brings (an AI writes it from the commits, and you correct it), runs the checks and the tests here, and pushes the tag; then it tells how it goes on GitHub. Any repository whose workflow starts with a tag like `v1.2.3` has it. By hand: set it in `package.json`, commit, and push its tag. The command is brought from the branch, so it is out with the push; Studio, with the tag:
 
 ```shell
 git tag v2.0.0 && git push origin master v2.0.0
 ```
 
 `.github/workflows/release.yml` makes the plugin, installs all as anybody would, on Linux and on a Mac, and publishes it. `bun run release` makes the same files here, in `dist/`.
+
+The icons of files and folders are of [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).

@@ -1,10 +1,11 @@
 /** Which model it works with: how it is told, and how it is changed. For the window and for the manager's screen; the key goes in and never comes out. */
 import { FRAMEWORK } from "./files.ts";
+import { BY_ITSELF } from "./ladder.ts";
 import { chosen, PRESETS, readConfig, spentThisMonth, writeConfig, type StudioConfig } from "./settings.ts";
 
 export function modelInfo() {
   const config = readConfig(), { keys, ...rest } = config;
-  return { ...rest, has: Object.keys(keys).filter((k) => keys[k]), ready: chosen(config)?.label ?? null, spent: spentThisMonth(), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, provider: p.provider, key: p.key, price: p.price })) };
+  return { ...rest, has: Object.keys(keys).filter((k) => keys[k]), ready: chosen(config)?.label ?? null, byItself: Object.keys(PRESETS).filter((id) => PRESETS[id]!.power <= BY_ITSELF).sort((a, b) => PRESETS[b]!.power - PRESETS[a]!.power), spent: spentThisMonth(), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, provider: p.provider, key: p.key, price: p.price, power: p.power })) };
 }
 
 /** It throws with what is wrong, and then nothing changes. */
@@ -25,6 +26,7 @@ export function setModel(b: Record<string, any>) {
   if (!next.keys[slot]) throw new Error("Paste its key.");
   if ("framework" in b) next.framework = b.framework && b.framework !== "same" ? String(b.framework) : undefined;
   if (next.framework && !chosen(next, FRAMEWORK)) throw new Error("The one for the framework has no key yet: choose it as the model once, with its key.");
+  if ("upTo" in b) { if (b.upTo && b.upTo !== "none" && !PRESETS[b.upTo]) throw new Error("Choose one of the list."); next.upTo = b.upTo || undefined; }
   writeConfig(next);
   return modelInfo();
 }

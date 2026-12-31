@@ -1,7 +1,10 @@
 /** One piece of work, in its own process: `… __work <Loopar> <session>` (session.ts starts it). */
 import { chosen, readConfig } from "./settings.ts";
+import { GaveUp } from "./chat.ts";
 import { onward } from "./flow.ts";
-import { create, launch, read, type Session, type Task } from "./session.ts";
+import { inherited } from "./ladder.ts";
+import { NoAnswer } from "../lib/read-chat.ts";
+import { create, launch, read, thread, type Session, type Task } from "./session.ts";
 import { TASKS as ON_APPS, Work } from "./tasks.ts";
 import { planLacking, TASKS as MAKING } from "./make.ts";
 import { TASKS as INSTALLS } from "./install.ts";
@@ -12,7 +15,12 @@ const WITH_AI: Task[] = ["analyze", "explain", "repair", "change", "talk", "new"
 /** `on`: what goes on by itself after it starts here, whoever is looking: nobody, the terminal or the window. */
 export async function work(root: string, s: Session, signal: AbortSignal, on = false) {
   const w = new Work(root, s, signal);
-  if (WITH_AI.includes(s.task)) s.model = chosen(readConfig(), s.app)?.label || "";
+  if (s.use === undefined) {
+    const before = thread(root, s.id).filter((t) => t.id !== s.id), was = before.at(-1)?.use ?? "";
+    s.use = inherited(before, s.app, s.attempt > 0);
+    if (s.use !== was) s.given = { ...s.given, climbed: true };
+  }
+  if (WITH_AI.includes(s.task)) s.model = chosen(readConfig(), s.app, s.use)?.label || "";
   try {
     await TASKS[s.task](w);
     if (w.lacks) await planLacking(w);
@@ -21,6 +29,7 @@ export async function work(root: string, s: Session, signal: AbortSignal, on = f
   } catch (e: any) {
     w.settle(signal.aborted ? "warn" : "fail", signal.aborted ? "stopped" : "");
     s.status = signal.aborted ? "stopped" : "failed";
+    if (e instanceof GaveUp || (e instanceof NoAnswer && !e.silent)) s.wrong = true;
     s.error = signal.aborted ? "" : String(e?.message || e);
   }
   s.endedAt = Date.now();

@@ -3,12 +3,13 @@
  * changed. What git ignores is dimmed, and read when it is opened. An app and
  * a site are folders too, with what they are at their side.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { kindOf, madeAgain, outOfGit, partOf } from "../../lib/kinds.ts";
 import { FRAMEWORK, get, plural, post, STUDIO, type AppInfo, type Found, type Hit, type Listed } from "./api.ts";
 import type { Question } from "./dialogs.tsx";
+import { DRAWN } from "./icons.ts";
 import { Diamond, Icon } from "./pieces.tsx";
 
 export type Marks = Record<string, "M" | "U">;
@@ -16,27 +17,40 @@ const MEANS = { M: "Changed since the last commit", U: "New: it isn't in the rep
 
 // ─── what each file is ───────────────────────────────────────────────────────
 
-const Box = ({ text }: { text: string }) => <><rect x="1.500" y="1.500" width="13" height="13" rx="2.500" className="fill" /><text x="8" y="11.600" textAnchor="middle">{text}</text></>;
-const KINDS: [RegExp, string, string, ReactNode][] = [
-  [/\.def\.[tj]s$/, "def", "Definition", <><path d="M8 1.800 14.200 8 8 14.200 1.800 8Z" /><path d="M8 5.300 10.700 8 8 10.700 5.300 8Z" className="fill" /></>],
-  [/\.test\.[tj]sx?$/, "test", "Test", <path d="M6 2h4M7 2v4.500L3.300 12.600A1 1 0 0 0 4.200 14h7.600a1 1 0 0 0 .9-1.400L9 6.500V2M5.200 10h5.600" />],
-  [/\.[tj]sx$/, "jsx", "Component", <><circle cx="8" cy="8" r="1.300" className="fill" />{[0, 60, 120].map((a) => <ellipse key={a} cx="8" cy="8" rx="6.600" ry="2.600" transform={`rotate(${a} 8 8)`} />)}</>],
-  [/\.ts$/, "ts", "TypeScript", <Box text="TS" />],
-  [/\.js$/, "js", "JavaScript", <Box text="JS" />],
-  [/\.json$/, "json", "JSON", <path d="M6 2.500H5.200C4 2.500 3.800 3.300 3.800 4.200v2C3.800 7.300 3.200 8 2 8c1.200 0 1.800.7 1.800 1.800v2c0 .9.200 1.700 1.400 1.700H6M10 2.500h.8c1.200 0 1.400.8 1.400 1.700v2c0 1.100.6 1.800 1.800 1.800-1.200 0-1.800.7-1.800 1.800v2c0 .9-.2 1.700-1.400 1.700H10" />],
-  [/\.css$/, "css", "Styles", <path d="M6.500 2.500 4.800 13.500M11.200 2.500 9.500 13.500M3 6h10.500M2.500 10H13" />],
-  [/(^|\/)\.env(\.|$)|\.(pem|key|p12|pfx|crt|cer)$/, "keys", "Keys", <path d="M10.500 9.500a3.500 3.500 0 1 0-3.300-2.300L2 12.400V14h2.500v-1.500H6V11h1.500l1.200-1.700a3.500 3.500 0 0 0 1.800.2ZM11 5h.010" />],
-  [/\.html$/, "html", "Page", <path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500M9 3 7 13" />],
-  [/\.(svg|png|jpe?g|gif|webp|ico)$/i, "picture", "Picture", <path d="M2 3h12v10H2zM2 11l3.500-3.500 3 3L10.500 8.500 14 12M10.500 6h.010" />],
-  [/\.md$/, "md", "Text", <path d="M2 11.500v-7l3 3.500 3-3.500v7M11.800 4.500v6.500M9.800 9l2 2.200 2-2.200" />],
+/** By its name first, that says more than how it ends. */
+const NAMED: [RegExp, string, string?][] = [
+  [/\.test\.[tj]s$/, "test-ts"], [/\.test\.[tj]sx$/, "test-jsx"], [/\.d\.ts$/, "typescript-def"], [/\.tsx$/, "react_ts"], [/\.jsx$/, "react"],
+  [/^package\.json$/, "nodejs"], [/^bun(fig\.toml|\.lockb?)$/, "bun", "bun_light"], [/^vite\.config\./, "vite"], [/^tsconfig.*\.json$/, "tsconfig"], [/^claude.*\.md$/i, "claude"], [/^readme/i, "readme"], [/^licen[sc]e/i, "license"],
+  [/^\.git(ignore|attributes|modules)$/, "git"], [/^\.editorconfig$/, "editorconfig"], [/^\.(ox|eslint)\w*(\.json)?$/, "oxc"], [/^\.prettier/, "prettier"], [/^(docker-compose.*|dockerfile.*)$/i, "docker"], [/\.code-workspace$/, "vscode"],
+  [/^\.env(\.|$)/, "tune"], [/\.(pem|crt|cer)$/, "certificate"], [/\.(key|p12|pfx)$|salt$/, "key"], [/config\.json$/, "settings"], [/^favicon/, "favicon"],
 ];
-const PLAIN = [/./, "plain", "File", <path d="M4 2h5l3 3v9H4zM9 2v3h3" />] as const;
+const ENDS: Record<string, string> = {
+  ts: "typescript", js: "javascript", mjs: "javascript", cjs: "javascript", json: "json", jsonl: "json", css: "css", html: "html", md: "markdown", yml: "yaml", yaml: "yaml", toml: "toml", xml: "xml", svg: "svg", png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", ico: "favicon",
+  ttf: "font", woff: "font", woff2: "font", pdf: "pdf", doc: "word", docx: "word", xls: "table", xlsx: "table", csv: "table", ppt: "powerpoint", pptx: "powerpoint", mp4: "video", mov: "video", webm: "video", mp3: "audio", wav: "audio", zip: "zip", tgz: "zip", gz: "zip", sqlite: "database", db: "database", sql: "database", log: "log", sh: "console", lock: "lock", py: "python", txt: "document",
+};
+/** What folders are called in a Loopar, and in most projects. */
+const FOLDERS: Record<string, string> = {
+  apps: "app", app: "app", packages: "packages", config: "config", test: "test", tests: "test", node_modules: "node", public: "public", client: "client", components: "components", core: "core", database: "database", "dev-databases": "database", dist: "dist", build: "dist", ".github": "github", ".claude": "claude", src: "src", server: "server", bin: "scripts", scripts: "scripts", tools: "tools",
+  images: "images", thumbnails: "images", backups: "backup", backup: "backup", docs: "docs", guide: "docs", translations: "i18n", i18n: "i18n", lib: "lib", utils: "utils", global: "utils", context: "context", hooks: "hook", jobs: "job", theme: "theme", themes: "theme", uploads: "upload", migrations: "migrations", ".vscode": "vscode", modules: "plugin", certs: "secure", forms: "form", pages: "views", entities: "generator", history: "log", logs: "log", sessions: "keys", auth: "secure", types: "typescript", elements: "ui", admin: "admin", ai: "context", sites: "project",
+};
+
+const drawn = (name: string, more = "") => <svg className={`kind theme ${more}`} viewBox={DRAWN[name]![0]} aria-hidden="true" dangerouslySetInnerHTML={{ __html: DRAWN[name]![1] }} />;
+/** One that isn't read well on both backgrounds has two. */
+const both = (dark: string, light?: string) => (light && light !== dark ? <>{drawn(dark, "at-dark")}{drawn(light, "at-light")}</> : drawn(dark));
 
 export function Kind({ path }: { path: string }) {
-  const [, kind, name, draw] = KINDS.find(([is]) => is.test(path)) ?? PLAIN;
-  return <svg className={`kind ${kind}`} viewBox="0 0 16 16" role="img" aria-label={name}>{draw}</svg>;
+  const name = path.split("/").at(-1)!;
+  // What an entity or a page is made of: only a Loopar has it.
+  if (/\.def\.[tj]s$/.test(name)) return <svg className="kind def" viewBox="0 0 16 16" role="img" aria-label="Definition"><path d="M8 1.800 14.200 8 8 14.200 1.800 8Z" /><path d="M8 5.300 10.700 8 8 10.700 5.300 8Z" className="fill" /></svg>;
+  const [, dark, light] = NAMED.find(([is]) => is.test(name)) ?? [];
+  if (dark) return both(dark, light);
+  const end = ENDS[name.split(".").at(-1)!.toLowerCase()];
+  return end === "toml" ? both("toml", "toml_light") : drawn(end ?? "file");
 }
-const Folder = ({ open }: { open: boolean }) => <svg className="kind folder" viewBox="0 0 16 16" aria-hidden="true"><path d={open ? "M2 12.500V3.500h4L7.500 5H13v2M2 12.500 4 7h10.500l-2 5.500Z" : "M2 3.500h4L7.500 5H14v7.500H2z"} /></svg>;
+function Folder({ path, name = "", open }: { path: string; /** Several in a line: by the last that is known. */ name?: string; open: boolean }) {
+  const of = FOLDERS[path.split("/").slice(-(name.split("/").length)).findLast((p) => FOLDERS[p]) ?? ""];
+  return drawn(`folder${of ? `-${of}` : ""}${open ? "-open" : ""}`);
+}
 const Fold = () => <svg className="fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>;
 
 // ─── the tree ────────────────────────────────────────────────────────────────
@@ -79,7 +93,7 @@ function NameBox({ was, dir, depth, onName }: { was: string; dir: boolean; depth
   const box = useRef<HTMLInputElement>(null), done = useRef(false);
   useEffect(() => { const b = box.current!; b.focus(); const dot = was.lastIndexOf("."); b.setSelectionRange(0, dot > 0 && !dir ? was.indexOf(".") : was.length); b.scrollIntoView({ block: "nearest" }); }, []);
   const end = (v: string | null) => { if (done.current) return; done.current = true; onName(v?.trim() && v.trim() !== was ? v.trim() : null); };
-  return <div className="row naming" style={at(depth)}>{dir ? <Folder open={false} /> : <Kind path={was} />}<input ref={box} defaultValue={was} aria-label={was ? `New name of ${was}` : dir ? "Name of the folder" : "Name of the file"} spellCheck={false} onBlur={(e) => end(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") end(e.currentTarget.value); if (e.key === "Escape") end(null); }} /></div>;
+  return <div className="row naming" style={at(depth)}>{dir ? <Folder path={was} open={false} /> : <Kind path={was} />}<input ref={box} defaultValue={was} aria-label={was ? `New name of ${was}` : dir ? "Name of the folder" : "Name of the file"} spellCheck={false} onBlur={(e) => end(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") end(e.currentTarget.value); if (e.key === "Escape") end(null); }} /></div>;
 }
 
 const saidOf = (path: string, mark?: "M" | "U", dim?: boolean) => [path, mark && MEANS[mark], dim ? "Git ignores it" : outOfGit(path) && "It isn't in git: Studio keeps how it was before each change"].filter(Boolean).join("\n");
@@ -118,7 +132,7 @@ function Branch({ node, depth, s }: { node: Node; depth: number; s: Shared }) {
   return <li role="none">
     {s.naming?.path === n.path ? <NameBox was={last(n.path)} dir depth={depth} onName={s.onName} />
       : <button role="treeitem" data-path={n.path} aria-expanded={open} style={at(depth)} className={`row ${s.changed.has(n.path) ? "holds" : ""} ${n.dim ? "dim" : ""} ${own ? "own" : ""} ${own && s.front === app ? "front-app" : ""}`} title={saidOf(n.path, undefined, n.dim)} onClick={() => s.onFlip(n, !open)} onContextMenu={(e) => s.onMenu(e, n)}>
-        <Fold />{own ? <AppMark /> : site && !n.dim ? <SiteMark /> : <Folder open={open} />}<span>{n.name}</span><Beside path={n.path} s={s} />
+        <Fold />{own ? <AppMark /> : site && !n.dim ? <SiteMark /> : <Folder path={n.path} name={n.name} open={open} />}<span>{n.name}</span><Beside path={n.path} s={s} />
         {n.path === "apps" && <i className="add" role="button" aria-label="New app" title="New app" onClick={(e) => { e.stopPropagation(); s.onNewApp(); }}><Icon name="plus" /></i>}
       </button>}
     {open && <ul role="group" style={at(depth)}>{naming && <li role="none"><NameBox was="" dir={s.naming!.dir} depth={depth + 1} onName={s.onName} /></li>}{n.dim ? <Closed path={n.path} depth={depth + 1} s={s} /> : inOrder(n).map((k) => <Branch key={k.path} node={k} depth={depth + 1} s={s} />)}</ul>}

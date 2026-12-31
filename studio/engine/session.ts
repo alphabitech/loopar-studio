@@ -89,6 +89,10 @@ export interface Session {
   /** What came before in the same conversation. */
   after: string | null;
   model: string;
+  /** The model of this conversation, when it isn't the usual one (ladder.ts): one of settings.ts. */
+  use?: string;
+  /** What came before it isn't right, says the user; or it couldn't end it. */
+  wrong?: boolean;
   cost: number;
 }
 

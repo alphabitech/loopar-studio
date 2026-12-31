@@ -3,6 +3,7 @@
  * terminal, the window) to start. Nothing here writes nor asks.
  */
 import { toldCommand } from "./command.ts";
+import { labelOf } from "./ladder.ts";
 import type { Session, Task } from "./session.ts";
 
 /** Corrections of its own change before it is left to you. */
@@ -11,6 +12,8 @@ export const MAX_ATTEMPTS = 3;
 export interface Next { task: Task; app: string; text: string; more: Partial<Session> }
 
 const next = (task: Task, app: string, text = "", more: Partial<Session> = {}): Next => ({ task, app, text, more });
+/** A stronger one gets one more. */
+const more = (s: Session) => s.attempt + 1 < MAX_ATTEMPTS + (s.use ? 1 : 0);
 const failed = (s: Session) => (s.checks || []).filter((c) => !c.ok);
 
 /** It is done and something waits for you. */
@@ -36,13 +39,19 @@ export function fixing(s: Session, picked: Iterable<number>): Next | null {
 }
 
 /** The checks fail after its change, or the page doesn't look well: it corrects it. */
-export const correcting = (s: Session | null): Next | null => (s?.applied && failed(s).length && s.attempt + 1 < MAX_ATTEMPTS
+export const correcting = (s: Session | null, anyway = false): Next | null => (s?.applied && failed(s).length && (more(s) || anyway)
   ? next("change", s.app, `After your change these checks fail. Correct it:\n${failed(s).map((c) => `${c.name}: ${c.note}\n${c.problems.slice(0, 20).map((x) => `  ${x.file}:${x.line} ${x.text}`).join("\n")}${c.output ? `\n${c.output.slice(-1500)}` : ""}`).join("\n")}`, { after: s.id, attempt: s.attempt + 1, title: "Correct what the checks say" })
-  : s?.applied && s.doubt && s.attempt + 1 < MAX_ATTEMPTS ? next("change", s.app, `After your change, ${s.see || "the page"} doesn't look well: ${s.doubt}\nCorrect it, or say why it is right as it is.`, { after: s.id, attempt: s.attempt + 1, title: "Correct how it looks" })
+  : s?.applied && s.doubt && (more(s) || anyway) ? next("change", s.app, `After your change, ${s.see || "the page"} doesn't look well: ${s.doubt}\nCorrect it, or say why it is right as it is.`, { after: s.id, attempt: s.attempt + 1, title: "Correct how it looks" })
   : null);
 
-/** What goes on by itself: the code of what was just made, or what was asked for an app with none in front. */
-export const onward = (s: Session): Next | null => (s.status === "done" && s.given?.goOn
+/** What was asked, again, with a stronger model. */
+export const stronger = (s: Session, use: string): Next => {
+  const fix = correcting(s, true), more = { use, given: { climbed: true } };
+  return fix ? { ...fix, more: { ...fix.more, ...more } } : next(s.task, s.app, s.text, { after: s.id, title: `Try it again with ${labelOf(use)}`, look: s.look, picture: s.picture, ...more });
+};
+
+/** What goes on by itself: a stronger model, the code of what was just made, or what was asked for an app with none in front. */
+export const onward = (s: Session): Next | null => (s.status === "done" && s.given?.climb ? stronger(s, s.given.climb) : s.status === "done" && s.given?.goOn
   ? next("change", s.given.app || s.app, s.given.goOn, { after: s.given.after || s.id, title: s.given.title || `Now its code: ${s.given.ask}`, given: { ask: s.given.ask } })
   : null);
 

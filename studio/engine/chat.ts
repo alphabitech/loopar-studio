@@ -35,24 +35,27 @@ export interface Tool {
   did?: (a: any) => Did;
   run: (a: any) => unknown;
   /** Calling it ends the work, unless it throws. */
-  ends?: boolean;
+  ends?: boolean | (() => boolean);
 }
 
 export const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[], rest: Omit<Tool, "spec">): Tool =>
   ({ spec: { type: "function", function: { name, description, parameters: { type: "object", properties, required } } }, ...rest });
 
+/** It didn't know how to end it: of the model, not of its provider nor of a limit. */
+export class GaveUp extends Error {}
+
 /** The model to work with; says what is missing. */
-export function model(app = ""): Chosen {
-  const m = chosen(readConfig(), app);
+export function model(app = "", use = ""): Chosen {
+  const m = chosen(readConfig(), app, use);
   if (!m) throw new Error("Choose a model and give its key first: in Model, or with  loopar studio model.");
   return m;
 }
 
-export async function converse({ app, task, messages, tools, signal, onStep, onCost, onTurn, spent = 0 }: {
-  app: string; task: string; messages: any[]; tools: Tool[]; signal?: AbortSignal;
+export async function converse({ app, use = "", task, messages, tools, signal, onStep, onCost, onTurn, spent = 0 }: {
+  app: string; use?: string; task: string; messages: any[]; tools: Tool[]; signal?: AbortSignal;
   onStep: (label: string, did?: Did) => void; onCost: (dollars: number) => void; /** `messages` grew: to keep them. */ onTurn?: () => void; spent?: number;
 }): Promise<string> {
-  const m = model(app);
+  const m = model(app, use);
   const ask = speaksResponses(m.baseURL) ? readResponses : readChat;
   const config = readConfig();
   let read = 0;
@@ -109,7 +112,7 @@ export async function converse({ app, task, messages, tools, signal, onStep, onC
         if (label) onStep(label, t.did?.(args));
         if (read > MAX_READ && !t.ends) throw new Error("You have read enough: end now with what you know.");
         result = await t.run(args);
-        ended = !!t.ends;
+        ended = typeof t.ends === "function" ? t.ends() : !!t.ends;
       } catch (e: any) {
         signal?.throwIfAborted();
         result = { error: String(e?.message || e) };
@@ -127,5 +130,5 @@ export async function converse({ app, task, messages, tools, signal, onStep, onC
     onTurn?.();
     if (n === MAX_TURNS - 4) messages.push({ role: "user", content: "[Note of the application: a few turns are left. End now with what you have.]" });
   }
-  throw new Error("It went around too much without an answer. Ask for something smaller.");
+  throw new GaveUp("It went around too much without an answer. Ask for something smaller.");
 }

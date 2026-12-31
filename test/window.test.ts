@@ -133,9 +133,11 @@ test("a site is shown as itself, and without what is of the window", async () =>
   const shown = startPreview(() => at), own = `http://127.0.0.1:${shown.port}`;
   try {
     expect((await fetch(own)).status).toBe(404);
-    shown.show({ port: site.port!, domain: "dev.test" });
+    shown.show({ port: site.port!, domain: "dev.test", url: "http://dev.test:8080/x" });
     const r = await fetch(`${own}/desk`, { headers: { cookie: `${cookie}; sid=1`, origin: own, referer: `${own}/x`, "sec-fetch-dest": "iframe" } });
     expect(await r.text()).toContain("<head><script src=\"/__studio/where.js\"></script></head>");
+    // Its script knows who to tell, and where the site is seen in a browser.
+    expect(await (await fetch(`${own}/__studio/where.js`)).text()).toEndWith(`(${JSON.stringify(at)}, "http://dev.test:8080")`);
     expect(r.headers.get("x-frame-options")).toBeNull();
     expect(r.headers.get("content-security-policy")).toBe(`frame-ancestors ${at}; object-src 'none'`);
     expect(["host", "cookie", "origin", "referer"].map((k) => heard!.get(k))).toEqual(["dev.test", "sid=1", "http://dev.test", "http://dev.test/x"]);

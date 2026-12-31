@@ -10,15 +10,17 @@ import { attach, attachedBy, fileOf } from "../engine/attached.ts";
 import { inside, keep, listed, make, move, open, searchIn, takeAway } from "../engine/browse.ts";
 import { asked, commands, extensions } from "../engine/extensions.ts";
 import { coreShut, diffOf, FRAMEWORK, lastUndo, MACHINE, STUDIO, undo, whole } from "../engine/files.ts";
-import { approved, correcting, fixing, ranCommand, reply, waits, type Next } from "../engine/flow.ts";
+import { approved, correcting, fixing, ranCommand, reply, stronger, waits, type Next } from "../engine/flow.ts";
 import { appInfo, appNames, nextVersion, repoInfo, reposOf, secretsIn, versionsOf, whoPushes, type AppInfo } from "../engine/git.ts";
-import { about, call, CORE, logFiles, power, stats } from "../engine/loopar.ts";
+import { about, aboutFiles, call, CORE, logFiles, power, stats } from "../engine/loopar.ts";
 import { badFolder, badPort, clashing, folder, freePort, nameIn, newFolder, short } from "../engine/machine.ts";
 import { prepare, refusal, send, type Send } from "../engine/push.ts";
 import * as sessions from "../engine/session.ts";
 import type { Session, Task } from "../engine/session.ts";
 import { modelInfo, setModel } from "../engine/model.ts";
-import { chosen, readConfig, spentThisMonth } from "../engine/settings.ts";
+import { release, releasing, suggestNotes } from "../engine/release.ts";
+import { inherited, labelOf, mayAsk, usedIn } from "../engine/ladder.ts";
+import { chosen, readConfig, ready, spentThisMonth, usual } from "../engine/settings.ts";
 import { knew } from "../engine/talk.ts";
 import { projectState } from "../engine/state.ts";
 import { check, serverErrors, suggestMessage } from "../engine/tasks.ts";
@@ -54,7 +56,8 @@ async function look(root: string, fresh = false) {
     k.aboutAt = now;
     k.asking = Promise.all([about(root), repoInfo(root, { tracked: true })]).then(([a, r]) => { k.about = a; k.repo = r.git ? r : null; k.error = a.contract ? "" : "Older than Studio: bring it up to date."; }, (e) => { k.error = String(e?.message || e); }).finally(() => { k.asking = null; });
   }
-  // What is known already is told at once; the first time there is nothing to tell.
+  // What is known already is told at once and, the first time, what its files say: asking each one takes a second.
+  if (!k.about && !isStudio(root)) k.about = aboutFiles(root);
   if (k.asking && (fresh || !k.about)) jobs.push(k.asking);
   await Promise.all(jobs);
   return k;
@@ -126,6 +129,20 @@ function looking(root: string, given: any): Session["look"] {
   try { return { file: open(root, file).path, from: line(given.from), to: line(given.to), text: String(given.text ?? "").slice(0, 20_000), unsaved: !!given.unsaved, ...(given.errors ? { errors: String(given.errors).slice(0, 8000) } : {}) }; } catch { return null; }
 }
 
+/** The last one, with who would go on: the model of the conversation, the one that would correct it, and the stronger one there is. */
+function now(thread: Session[]) {
+  const s = thread.at(-1)!, corrects = !!correcting(s), config = readConfig(), use = usedIn(s, config), to = corrects ? inherited(thread, s.app, true, config) : "", higher = mayAsk(s, corrects, config);
+  return { ...told(s), using: use, by: to && to !== use ? labelOf(to, config) : "", higher: higher && labelOf(higher, config) };
+}
+
+/** The model the user chose for this conversation. */
+function useOf(given: unknown, app: string) {
+  if (!given) return {};
+  const config = readConfig(), id = String(given);
+  if (!ready(config).some((m) => m.id === id)) throw new No("There is no key for that model: give it in Model.", 409, "MODEL");
+  return { use: id === usual(config, app) ? "" : id };
+}
+
 function start(root: string, { task, app, text, more }: Next) {
   if (sessions.list(root).some((s) => s.status === "running")) throw new No("Something is under way here. Wait for it, or stop it.", 409);
   if (["change", "talk", "repair", "new"].includes(task) && !chosen(readConfig(), app)) throw new No("Choose a model first.", 409, "MODEL");
@@ -144,10 +161,10 @@ function commandOf(text: string) {
 }
 
 /** Words, or a command: about an app, about the whole Loopar when none is chosen, or in answer to a session. */
-function ask(root: string, { app: given, text: raw, session, look: open, picture, attached }: { app?: string; text: string; session?: string; look?: unknown; picture?: unknown; attached?: unknown }) {
+function ask(root: string, { app: given, text: raw, session, look: open, picture, attached, use }: { use?: unknown; app?: string; text: string; session?: string; look?: unknown; picture?: unknown; attached?: unknown }) {
   const files = attachedBy(root, attached), text = String(raw || "").trim() || (files.length ? "See what I attached." : "");
   /** They go with it, whatever it is. */
-  const go = (n: Next) => start(root, files.length ? { ...n, more: { ...n.more, attached: files } } : n);
+  const go = (n: Next) => start(root, { ...n, more: { ...n.more, ...useOf(use, n.app), ...(files.length ? { attached: files } : {}) } });
   if (!text) throw new No("Say what to do.");
   if (isStudio(root)) {
     // There is only one thing here.
@@ -182,12 +199,14 @@ function ask(root: string, { app: given, text: raw, session, look: open, picture
   return go({ task: "change", app, text: asked(own!, c.rest), more: { ...more, look } });
 }
 
-function onward(root: string, { session, what, picked = [] }: { session: string; what: "approve" | "fix" | "correct" | "ran"; picked?: number[] }) {
+const higher = (s: Session) => { const to = mayAsk(s, !!correcting(s)); return to ? stronger(s, to) : null; };
+
+function onward(root: string, { session, what, picked = [], use }: { use?: unknown; session: string; what: "approve" | "fix" | "correct" | "ran" | "stronger"; picked?: number[] }) {
   const s = sessions.read(root, session);
   if (!s) throw new No("That work isn't there any more.", 404);
-  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : what === "ran" ? ranCommand(s) : approved(s);
+  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : what === "ran" ? ranCommand(s) : what === "stronger" ? higher(s) : approved(s);
   if (!next) throw new No(what === "fix" ? "Choose at least one." : "There is nothing to do with it any more.");
-  const on = start(root, next);
+  const on = start(root, { ...next, more: { ...next.more, ...(what === "stronger" ? {} : useOf(use, next.app)) } });
   if (what === "ran") sessions.save(root, { ...s, next: on.id });
   return on;
 }
@@ -223,7 +242,7 @@ const GET: Record<string, (q: Q) => unknown> = {
     const config = readConfig(), model = chosen(config);
     return {
       version: pkg.version, loopars: await everyOne(), preview: preview.port,
-      model: model && { label: model.label, framework: config.framework ? chosen(config, FRAMEWORK)?.label ?? "" : "" }, spent: spentThisMonth(), monthly: config.monthly,
+      model: model && { label: model.label, framework: config.framework ? chosen(config, FRAMEWORK)?.label ?? "" : "" }, models: ready(config), usual: { app: usual(config), framework: usual(config, FRAMEWORK) }, spent: spentThisMonth(), monthly: config.monthly,
       commands: [["/analyze", "Check it and review its code"], ["/repair", "Find why it broke and propose the fix"], ...commands().map((c) => [c.name, c.what, c.framework]), ["/new", "Make a new app: what it is for, in your words"], ["/update", "Bring this Loopar up to date"], ["/start", "Start its server"], ["/restart", "Restart its server"], ["/stop", "Stop its server"]],
       extensions: extensions().map((e) => e.name),
       machine: sessions.list(MACHINE, 1).map(told)[0] ?? null,
@@ -238,7 +257,8 @@ const GET: Record<string, (q: Q) => unknown> = {
   },
   thread({ root: r, id }) {
     const root = r === MACHINE ? MACHINE : rootOf(r);
-    return sessions.thread(root, String(id)).map(told);
+    const all = sessions.thread(root, String(id));
+    return all.map((s, i) => (i === all.length - 1 ? now(all) : told(s)));
   },
   /** The files a session would write, whole, to be seen side by side. */
   changes({ root, id }) { return (sessions.read(rootOf(root), String(id))?.changes ?? []).map(({ path: p, before, after }) => ({ path: p, before, after })); },
@@ -272,6 +292,8 @@ const GET: Record<string, (q: Q) => unknown> = {
     const done = sessions.list(root).find((s) => s.app === app && s.task === "apply" && s.applied);
     return { ...ready, who, secrets, versions: { patch: nextVersion(now, "patch"), minor: nextVersion(now, "minor") }, message: ready.files.length ? done?.summary ?? "" : "" };
   },
+  /** Null where nothing publishes it. */
+  async release({ root: r, app: a }) { const root = rootOf(r); return (await look(root)).about?.locked ? null : await releasing(root, appOf(root, a)); },
   async diff({ root: r, app: a, path: p }) {
     const root = rootOf(r), app = appOf(root, a), file = String(p);
     if (path.isAbsolute(file) || path.posix.normalize(file).startsWith("..") || !/\.(ts|tsx|js|jsx|css|json|md|txt|html|ya?ml|sh|svg)$/i.test(file) || /(^|\/)\.env/.test(file)) return null;
@@ -333,7 +355,7 @@ const POST: Record<string, (b: Q) => unknown> = {
   },
   preview({ root: r, site }) {
     const a = known.get(rootOf(r))?.about, s = a?.sites.find((x) => x.name === site);
-    preview.show(a && s ? { port: a.port, domain: s.domain } : null);
+    preview.show(a && s ? { port: a.port, domain: s.domain, url: s.url } : null);
     return { url: s ? `http://127.0.0.1:${preview.port}` : null };
   },
   save({ root: r, path: p, content, hash }) { return keep(rootOf(r), String(p), String(content), hash ?? null); },
@@ -359,6 +381,17 @@ const POST: Record<string, (b: Q) => unknown> = {
     const risky = (await secretsIn(root, app, files)).filter((x) => files.some((f) => x.startsWith(`${f}:`)));
     if (risky.length && !s.anyway) throw new No(risky.join(" · "), 409, "SECRETS");
     return await send(root, app, it);
+  },
+  async release({ root: r, app: a, version, notes }) {
+    const root = rootOf(r), app = appOf(root, a);
+    await changing(root);
+    if (sessions.list(root).some((s) => s.status === "running")) throw new No("Something is under way here. Wait for it, or stop it.", 409);
+    try { return await release(root, app, { version: String(version), notes: String(notes ?? "").slice(0, 20_000) }, (what) => check({ root, s: { app }, signal: AbortSignal.timeout(30 * 60_000) } as any, what)); } catch (e: any) { throw new No(e.message); }
+  },
+  async "release-notes"({ root: r, app: a }) {
+    const root = rootOf(r), app = appOf(root, a);
+    if (!chosen(readConfig(), app)) throw new No("Choose a model first.", 409, "MODEL");
+    return await suggestNotes(root, app);
   },
   async message({ root: r, app: a, files }) {
     const root = rootOf(r), app = appOf(root, a), changed = (await prepare(root, app)).files.map((f) => f.path);
