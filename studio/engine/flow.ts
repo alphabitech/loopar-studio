@@ -3,17 +3,15 @@
  * terminal, the window) to start. Nothing here writes nor asks.
  */
 import { toldCommand } from "./command.ts";
-import { labelOf } from "./ladder.ts";
+import { labelOf, triesOf } from "./ladder.ts";
+import { readConfig } from "./settings.ts";
 import type { Session, Task } from "./session.ts";
-
-/** Corrections of its own change before it is left to you. */
-export const MAX_ATTEMPTS = 3;
 
 export interface Next { task: Task; app: string; text: string; more: Partial<Session> }
 
 const next = (task: Task, app: string, text = "", more: Partial<Session> = {}): Next => ({ task, app, text, more });
-/** A stronger one gets one more. */
-const more = (s: Session) => s.attempt + 1 < MAX_ATTEMPTS + (s.use ? 1 : 0);
+/** With one, as many as it may try and once more for who comes after; with a stronger one, again. */
+const more = (s: Session) => s.attempt < triesOf() * (s.use ? 3 : 1);
 const failed = (s: Session) => (s.checks || []).filter((c) => !c.ok);
 
 /** It is done and something waits for you. */
@@ -46,7 +44,8 @@ export const correcting = (s: Session | null, anyway = false): Next | null => (s
 
 /** What was asked, again, with a stronger model. */
 export const stronger = (s: Session, use: string): Next => {
-  const fix = correcting(s, true), more = { use, given: { climbed: true } };
+  // Nobody reviews what it makes itself.
+  const fix = correcting(s, true), more = { use, given: { climbed: true }, ...(readConfig().reviewer === use ? { review: false } : {}) };
   return fix ? { ...fix, more: { ...fix.more, ...more } } : next(s.task, s.app, s.text, { after: s.id, title: `Try it again with ${labelOf(use)}`, look: s.look, picture: s.picture, ...more });
 };
 

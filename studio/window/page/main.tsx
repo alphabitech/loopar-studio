@@ -3,7 +3,8 @@ import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { createRoot } from "react-dom/client";
 import { ago, FRAMEWORK, get, MACHINE, STUDIO, money, nameOf, plural, post, Refused, type AppInfo, type Brief, type Command, type Loopar, type State, type Turn } from "./api.ts";
 import { Code, type Look, type Place } from "./code.tsx";
-import { Another, Model, Trash, Sure, type Question } from "./dialogs.tsx";
+import { Another, Trash, Sure, type Question } from "./dialogs.tsx";
+import { Settings, type SettingsTab } from "./settings.tsx";
 import { History, Row, titleOf } from "./history.tsx";
 import { Log, Preview, Proposal, Push, Server } from "./panels.tsx";
 import { Diamond, Icon, Logo, Splitter, keep, kept } from "./pieces.tsx";
@@ -61,7 +62,28 @@ function Side({ folded, onFold, state, root, spread, onSpread, onSlot, onPick, o
 
 // ─── what is written ─────────────────────────────────────────────────────────
 
-function Composer({ models, using, onUse, root, attach, look, onDrop, commands, hint, busy, draft, setDraft, onSend }: { models: State["models"]; /** The model of this conversation. */ using: string; onUse: (id: string) => void; root: string; attach: ReturnType<typeof useAttach>; look: Look | null; onDrop: () => void; commands: Command[]; hint: string; busy: boolean; draft: string; setDraft: (t: string) => void; onSend: (text: string) => void }) {
+/** Whether another model reviews, in this conversation: a small eye below what is written, lit when it does, and the rest behind it. */
+function Eye({ reviewer, on, busy, onTurn, onChoose }: { /** Or "". */ reviewer: string; on: boolean; busy: boolean; onTurn: () => void; onChoose: () => void }) {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false); };
+    addEventListener("pointerdown", away); addEventListener("keydown", away);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", away); };
+  }, [open]);
+  const what = on ? `${reviewer} reviews in this conversation` : "Review: off";
+  return <div className="eye" ref={box}>
+    <button type="button" className={`tool ${on ? "lit" : ""}`} aria-label={what} title={what} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="eye" /></button>
+    {open && <div className="card">
+      {reviewer ? <><label><input type="checkbox" checked={on} disabled={busy} onChange={onTurn} /><span>Review in this conversation</span></label>
+        <p><b>{reviewer}</b> looks once at what is proposed, before you see it. What it proves with a test it corrects; the rest are notes.</p></>
+        : <p>Another model can look at what is proposed, before you see it. Nobody is chosen yet.</p>}
+      <button type="button" className="link" onClick={() => { setOpen(false); onChoose(); }}>{reviewer ? "Change who reviews" : "Choose who reviews"}</button>
+    </div>}
+  </div>;
+}
+
+function Composer({ eye, usual, models, using, onUse, root, attach, look, onDrop, commands, hint, busy, draft, setDraft, onSend }: { /** The review, on or off. */ eye: ReactNode; /** The model of a new conversation. */ usual: string; models: State["models"]; /** The model of this conversation. */ using: string; onUse: (id: string) => void; root: string; attach: ReturnType<typeof useAttach>; look: Look | null; onDrop: () => void; commands: Command[]; hint: string; busy: boolean; draft: string; setDraft: (t: string) => void; onSend: (text: string) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [at, setAt] = useState(0);
   const [shut, setShut] = useState(false);
@@ -76,6 +98,7 @@ function Composer({ models, using, onUse, root, attach, look, onDrop, commands, 
   const send = () => { if (ready) onSend(draft); };
   return <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
     {found.length > 0 && <ul className="commands" role="listbox">{found.map(([c, what], i) => <li key={c} role="option" aria-selected={i === at}><button type="button" onMouseDown={(e) => { e.preventDefault(); take(c); }}><b>{c}</b><span>{what}</span></button></li>)}</ul>}
+    {using !== usual && models.some((m) => m.id === using) && models.some((m) => m.id === usual) && <p className="only"><span>{models.find((m) => m.id === using)!.label} works only in this conversation.</span><button type="button" className="link" disabled={busy} onClick={() => onUse(usual)}>Back to {models.find((m) => m.id === usual)!.label}</button></p>}
     {look && <div className="front"><p className="with" title={`${look.file}\nIt goes with what you ask`}><Kind path={look.file} /><span>{look.file.split("/").at(-1)}{linesOf(look)}</span><button type="button" aria-label="Ask without it" title="Ask without it" onClick={onDrop}><Icon name="close" /></button></p></div>}
     {(attach.files.length > 0 || attach.reading) && <Given files={attach.files} root={root} reading={attach.reading} onDrop={attach.drop} />}
     <textarea ref={box} onPaste={(e) => { if (e.clipboardData.files.length && !busy) { e.preventDefault(); void attach.add([...e.clipboardData.files]); } }} rows={1} value={draft} placeholder={hint} aria-label="Say what to do" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => {
@@ -85,7 +108,7 @@ function Composer({ models, using, onUse, root, attach, look, onDrop, commands, 
       else if (found.length && (e.key === "Tab" || e.key === "Enter") && found[at]![0] !== draft) { e.preventDefault(); take(found[at]![0]); }
       else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
     }} />
-    <div className="under"><AttachButton disabled={busy} onPick={(f) => { void attach.add(f); box.current?.focus(); }} /><button type="button" className="tool" aria-pressed={found.length > 0} title="What it can do: check it, repair it…" disabled={busy || (!!draft && !draft.startsWith("/"))} onClick={() => { setShut(false); setDraft(found.length ? "" : "/"); box.current?.focus(); }}>/ Commands</button>{models.length > 1 && <select className="using" aria-label="The model for this conversation" title="The model for this conversation" value={using} disabled={busy} onChange={(e) => onUse(e.target.value)}>{models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>}<button className="yes" aria-label="Send" disabled={!ready}><Icon name="send" /></button></div>
+    <div className="under"><AttachButton disabled={busy} onPick={(f) => { void attach.add(f); box.current?.focus(); }} /><button type="button" className="tool" aria-pressed={found.length > 0} title="What it can do: check it, repair it…" disabled={busy || (!!draft && !draft.startsWith("/"))} onClick={() => { setShut(false); setDraft(found.length ? "" : "/"); box.current?.focus(); }}>/<span className="word"> Commands</span></button>{eye}<span className="space" />{models.length > 1 && <label className="works" title="The model that works in this conversation. The one of new conversations is in Settings"><select className="using" aria-label="The model that works in this conversation" value={using} disabled={busy} onChange={(e) => onUse(e.target.value)}>{models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>}<button className="yes" aria-label="Send" disabled={!ready}><Icon name="send" /></button></div>
   </form>;
 }
 
@@ -139,7 +162,9 @@ function App() {
   useEffect(() => { const t = setTimeout(() => keep("drafts", Object.fromEntries(Object.entries(drafts).slice(-40))), 300); return () => clearTimeout(t); }, [drafts]);
   /** The model you chose for what comes next in one of them. */
   const [uses, setUses] = useState<Record<string, string>>({}), use = uses[writing];
-  const [dialog, setDialog] = useState<"model" | "another" | "trash" | null>(null);
+  /** The same, if another one reviews it. */
+  const [reviews, setReviews] = useState<Record<string, boolean>>({}), review = reviews[writing];
+  const [dialog, setDialog] = useState<SettingsTab | "another" | "trash" | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [told, setTold] = useState<{ text: string; bad: boolean } | null>(null);
   const [lost, setLost] = useState("");
@@ -196,7 +221,7 @@ function App() {
   const say = useCallback((e: unknown) => {
     const text = e instanceof Error ? e.message : String(e), code = e instanceof Refused ? e.code : "";
     if (code === "GONE" || code === "CLOSED") setLost(text);
-    else if (code === "MODEL") setDialog("model");
+    else if (code === "MODEL") setDialog("Models");
     else setTold({ text, bad: e instanceof Error });
   }, []);
   useEffect(() => { if (!told) return; const t = setTimeout(() => setTold(null), told.bad ? 9000 : 3500); return () => clearTimeout(t); }, [told]);
@@ -263,12 +288,12 @@ function App() {
 
   const dropping = useDrop(!!l && !l.gone && !past && open?.root !== MACHINE && !sending && last?.status !== "running", (f) => void attach.add(f));
   const pick = (r: string, a: string, spread = true) => { setRoot(r); setApp(a); setRepo(""); setSpread(spread); setOpen(null); setPast(false); setPlace(null); chosen.current = ""; if (tab === "proposal") setTab("site"); };
-  const went = (r: string, t: Turn) => { setUses(({ [writing]: _, ...rest }) => rest); setTurns((all) => [...all, t]); setOpen({ root: r, id: t.id }); if (r === root && t.app && t.app !== app) setApp(t.app); void loadApps(); };
+  const went = (r: string, t: Turn) => { setUses(({ [writing]: _, ...rest }) => rest); setReviews(({ [writing]: _, ...rest }) => rest); setTurns((all) => [...all, t]); setOpen({ root: r, id: t.id }); if (r === root && t.app && t.app !== app) setApp(t.app); void loadApps(); };
   const send = async (text: string, whole = false, picture?: string) => {
     const turn = /^\/(start|stop|restart)\s*$/.exec(text);
     if (turn) { setDraft(""); return power(turn[1]!); }
     setSending(true);
-    try { const t = await post<Turn>("ask", { root, app, text, use, session: open?.root === root ? open.id : undefined, look: whole ? null : look, picture, attached: whole ? undefined : attach.files.map((f) => f.id) }); if (!whole) attach.clear(); setPast(false); if (!open) setTurns([]); setDraft(""); went(root, t); }
+    try { const t = await post<Turn>("ask", { root, app, text, use, review, session: open?.root === root ? open.id : undefined, look: whole ? null : look, picture, attached: whole ? undefined : attach.files.map((f) => f.id) }); if (!whole) attach.clear(); setPast(false); if (!open) setTurns([]); setDraft(""); went(root, t); }
     catch (e) { say(e); }
     setSending(false);
   };
@@ -288,7 +313,7 @@ function App() {
   /** What is pressed says what is asked about; what is of no app, about all of it. */
   function onPart(part: string) { const of = l?.studio ? STUDIO : part; if (!of || here.apps.some((a) => a.name === of)) setApp(of); }
   const doing: Doing = {
-    next: (id, what, picked) => { void post<Turn>("next", { root: open!.root === MACHINE ? root : open!.root, session: id, what, picked, use }).then((t) => went(root, t), say); },
+    next: (id, what, picked) => { void post<Turn>("next", { root: open!.root === MACHINE ? root : open!.root, session: id, what, picked, use, review }).then((t) => went(root, t), say); },
     stop: (id) => { void post("stop", { root: open!.root, id }).then(() => void read(), say); },
     review: (l) => void send(`How does ${l.at} look${l.phone ? " on a phone" : ""}? Review its picture.`, true, l.shot),
     discard: (id) => { void post("discard", { root: open!.root, id }).then(() => { void read(); void loadApps(); }, say); },
@@ -343,16 +368,18 @@ function App() {
         <h2 title={first && !past ? askedOf(first) : ""}>{past ? "History" : open ? first && askedOf(first).split("\n")[0] : "New conversation"}</h2>
         <button aria-label="History" title="History" aria-pressed={past} onClick={() => { setPast(!past); if (!past) void loadApps(); }}><Icon name="history" /></button>
         <button aria-label="New conversation" title="New conversation" disabled={!open && !past} onClick={() => { setPast(false); doing.leave(); }}><Icon name="plus" /></button>
+        <button aria-label="Settings" title={`Settings: the models, how they work, and what they spend\n${money(state.spent)} of ${money(state.monthly)} this month`} onClick={() => setDialog("Models")}><Icon name="sliders" /></button>
         <Fold side="right" folded={false} onFold={() => fold("right")} />
       </header>}
-      <button className="model" title="The model of the assistant" onClick={() => setDialog("model")}>{state.model ? <><b>{state.model.label}</b><small>{money(state.spent)} of {money(state.monthly)} this month</small><meter min={0} max={1} value={Math.min(1, state.spent / state.monthly)} high={0.8} /></> : <><b>Choose a model</b><small>The free checks and the push work without one</small></>}</button>
+      {!state.model ? <button className="model" onClick={() => setDialog("Models")}><b>Choose a model</b><small>The free checks and the push work without one</small></button>
+        : state.spent >= state.monthly * 0.8 && <button className="model" onClick={() => setDialog("Spending")}><b>{state.spent >= state.monthly ? "The limit of this month is reached" : "Near the limit of this month"}</b><small>{money(state.spent)} of {money(state.monthly)}</small></button>}
       {past && l ? <History key={`${root} ${app}`} list={here.sessions} app={app} file={shown === "code" ? inFront?.file ?? "" : ""} onOpen={openPast} onRemove={removing} />
         : open ? <Thread turns={turns} root={open.root} doing={doing} /> : l ? (app ? <AppHome folder={l.folder} production={l.locked} shut={l.coreShut} onBuild={doing.build} app={app} file={shown === "code" ? inFront?.file ?? "" : ""} onAll={() => setPast(true)} info={info} brief={brief} commands={state.commands} onAsk={(c) => { if (c === "/analyze") void send(c, true); else setDraft(`${c} `); }} onPush={() => setTab("push")} onOpen={openPast} /> : <LooparHome l={l} onStanding={() => { setTab("server"); setSee(Date.now()); }} onAll={() => setPast(true)} brief={brief} machine={machine} onAsk={(c) => { if (c === "/update") void send(c); else setDraft(c); }} onOpen={openPast} onForget={() => { void post("forget", { root }).then(loadState); }} />)
         : <div className="home"><h2>No Loopar yet</h2><p>Each one adds itself when its server starts. Install the first one, or add one that is here already.</p><div className="acts"><button className="yes" onClick={() => setDialog("another")}>Install one</button></div>{machine}</div>}
-      {l && !l.gone && !past && open?.root !== MACHINE && <Composer models={state.models} using={use ?? (open && last?.using) ?? (app === FRAMEWORK || app === STUDIO ? state.usual.framework : state.usual.app)} onUse={(id) => setUses((all) => ({ ...all, [writing]: id }))} root={root} attach={attach} look={look} onDrop={() => setAlone(true)} commands={state.commands.filter(([c, , inner]) => (l.studio ? c === "/analyze" : app || inner || OF_LOOPAR.includes(c)))} busy={sending || working} draft={draft} setDraft={setDraft} onSend={(t) => void send(t)}
+      {l && !l.gone && !past && open?.root !== MACHINE && <Composer eye={<Eye reviewer={state.reviewer} on={!!state.reviewer && (review ?? (open && last?.review) ?? false)} busy={sending || working} onTurn={() => setReviews((all) => ({ ...all, [writing]: !(review ?? (open && last?.review) ?? false) }))} onChoose={() => setDialog("Work")} />} usual={app === FRAMEWORK || app === STUDIO ? state.usual.framework : state.usual.app} models={state.models} using={use ?? (open && last?.using) ?? (app === FRAMEWORK || app === STUDIO ? state.usual.framework : state.usual.app)} onUse={(id) => setUses((all) => ({ ...all, [writing]: id }))} root={root} attach={attach} look={look} onDrop={() => setAlone(true)} commands={state.commands.filter(([c, , inner]) => (l.studio ? c === "/analyze" : app || inner || OF_LOOPAR.includes(c)))} busy={sending || working} draft={draft} setDraft={setDraft} onSend={(t) => void send(t)}
         hint={working ? "It is working on it" : open ? (last?.plan || proposal ? "Say what to change of it" : "Go on with it") : app ? `Ask${look ? " about it" : ""}, or say what to change` : "Ask about this Loopar, or /new to make an app"} />}
     </main>
-    {dialog === "model" && <Model onClose={() => setDialog(null)} onSaved={() => { void loadState(); setTold({ text: "Saved", bad: false }); }} />}
+    {(dialog === "Models" || dialog === "Work" || dialog === "Spending") && <Settings first={dialog} onClose={() => setDialog(null)} onSaved={() => void loadState()} />}
     {dialog === "another" && <Another onClose={() => setDialog(null)} onStarted={() => { void loadState().then(async () => { const s = await get<State>("state"); if (s.machine) setOpen({ root: MACHINE, id: s.machine.id }); }); }} onAdded={(p) => { void loadState().then(() => pick(p, "")); }} />}
     {dialog === "trash" && <Trash root={root} onClose={() => setDialog(null)} onBack={() => setStamp((n) => n + 1)} onError={say} />}
     {question && <Sure q={question} onClose={() => setQuestion(null)} />}

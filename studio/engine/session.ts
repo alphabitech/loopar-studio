@@ -25,6 +25,12 @@ export interface Step { label: string; state: "run" | "ok" | "warn" | "fail"; no
 export interface Looked { at: string; shot: string; wrong: number; phone: boolean; /** As it was, before writing. */ before?: boolean; /** Of the desk: it has records, and it is only for the user. */ desk?: boolean; /** The model saw it too. */ sent?: boolean }
 /** What was checked: what Loopar checks, and the page where the change shows. */
 export type Check = Omit<CheckResult, "name"> & { name: CheckResult["name"] | "page" };
+/** What a proposal gave in a closed copy (tried.ts). `why`: it couldn't be tried. */
+export interface Tried { checks: Check[]; files: string[]; ms?: number; why?: string }
+/** What who reviews finds. `proof`: its test. */
+export interface Objection { title: string; why: string; file: string; line: number; proof?: string }
+/** `objections`: of a change, notes for the user; of an answer, what was put right in it. `fixed`: what it proved and corrected itself. `error`: it couldn't. */
+export interface Review { by: string; said: string; objections: Objection[]; fixed?: Objection[]; error?: string }
 export interface Finding { title: string; why: string; file: string; line: number; level: "high" | "medium" | "low"; fix: boolean }
 
 export interface Session {
@@ -70,6 +76,12 @@ export interface Session {
   /** What it needs to start (install: where, its port…). */
   given: Record<string, any> | null;
   checks: Check[] | null;
+  /** Of what it proposes, before it is seen. */
+  tried?: Tried | null;
+  /** The user wants another model to review what is proposed, in this conversation. */
+  review?: boolean;
+  /** What it said. */
+  reviews?: Review[] | null;
   /** The page where what it proposes shows. */
   see: string;
   looked: Looked[];

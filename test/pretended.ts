@@ -5,7 +5,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-export async function pretend(name: string) {
+/** `apart`: what it proposes is tried in a closed copy; else what it proposes is shown as it comes. */
+export async function pretend(name: string, { apart = false } = {}) {
+  if (apart) delete process.env.STUDIO_APART; else process.env.STUDIO_APART = "off";
   const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `studio-${name}-`)));
   process.env.LOOPAR_HOME = path.join(ROOT, "home");
   const { writeConfig } = await import("../studio/engine/settings.ts");

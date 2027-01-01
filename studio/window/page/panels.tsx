@@ -9,6 +9,9 @@ import { Wrap } from "./wrap.tsx";
 // ─── the site ────────────────────────────────────────────────────────────────
 
 const WIDTHS = { Computer: 0, Tablet: 834, Phone: 390 } as const;
+const DEVICES: { name: keyof typeof WIDTHS; icon: "computer" | "tablet" | "phone" }[] = [
+  { name: "Computer", icon: "computer" }, { name: "Tablet", icon: "tablet" }, { name: "Phone", icon: "phone" },
+];
 
 export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want: { name: string; at: number } | null; stamp: number; onPower: (what: string) => void }) {
   const sites = loopar.sites.filter((s) => s.on);
@@ -53,7 +56,7 @@ export function Preview({ loopar, want, stamp, onPower }: { loopar: Loopar; want
       <button aria-label="The page before" title="The page before" disabled={trail.length < 2} onClick={back}><Icon name="back" /></button>
       <form onSubmit={(e) => { e.preventDefault(); const to = typed.startsWith("/") ? typed : `/${typed}`; go(to); }}><span>{hostOf(s)}</span><input aria-label="Address" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} /></form>
       <button aria-label="Load it again" title="Load it again" onClick={reload}><Icon name="again" /></button>
-      <div className="pick" role="group" aria-label="Width">{Object.keys(WIDTHS).map((w) => <button key={w} aria-pressed={w === width} onClick={() => setWidth(w as "Phone")}>{w}</button>)}</div>
+      <div className="pick" role="group" aria-label="Width">{DEVICES.map(({ name, icon }) => <button key={name} aria-label={name} title={name} aria-pressed={name === width} onClick={() => setWidth(name)}><Icon name={icon} /></button>)}</div>
       <a className="button" href={`${s.url}${typed.startsWith("/") ? typed : "/"}`} target="_blank" rel="noreferrer" title="Open it in the browser" aria-label="Open it in the browser"><Icon name="out" /></a>
     </header>
     <div className="stage">{at.url && at.site === s.name && <iframe key={at.site} ref={frame} className={here === at.site ? "" : "unseen"} onLoad={() => setHere(at.site)} aria-label={`The site ${s.name}`} src={`${at.url}${way}`} style={WIDTHS[width] ? { width: WIDTHS[width], flex: "none" } : {}} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="clipboard-write" />}{here !== s.name && <div className="waiting"><Logo moves /><span>Opening {hostOf(s)}</span></div>}</div>

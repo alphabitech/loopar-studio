@@ -14,7 +14,7 @@ after(() => { process.chdir(cwd); P.close(); });
 
 const url = readConfig().other!.baseURL, A = "apps/shop/modules/a.ts";
 for (const id of ["luna", "sol", "astra"]) PRESETS[id]!.baseURL = url;
-const config = (more = {}) => writeConfig({ use: "luna", monthly: 100, perTask: 10, keys: { openai: "a-key" }, ...more });
+const config = (more = {}) => writeConfig({ use: "luna", tries: 2, monthly: 100, perTask: 10, keys: { openai: "a-key" }, ...more });
 config();
 put("apps/shop/installer.json", "{}"); put(A, "export const a = 0;\n");
 P.agent(`check: { name: a.what, ok: !(a.what === "types" && /BAD/.test(fs.readFileSync("${A}", "utf8"))), note: "", problems: /BAD/.test(fs.readFileSync("${A}", "utf8")) ? [{ file: "${A}", line: 1, text: "BAD " + fs.readFileSync("${A}", "utf8").length }] : [] }`);
@@ -44,9 +44,11 @@ test("the user says twice that it isn't right: a stronger one takes it, told not
   // Above it, only if it is asked for, or it was allowed.
   it.says = [wrong, { content: "I don't see it." }];
   const lost = await go(reply(next, "no"));
-  assert.deepEqual([lost.given?.climb, mayAsk(lost, false)], [undefined, "astra"]);
+  assert.deepEqual([lost.given?.climb, mayAsk([lost], false)], [undefined, "astra"]);
   assert.equal((await go(stronger(lost, "astra"))).model, "GPT-6.3 Astra");
-  assert.equal(climb(sessions.thread(ROOT, lost.id), { ...readConfig(), upTo: "astra" }), "astra");
+  assert.equal(climb(sessions.thread(ROOT, lost.id), { ...readConfig(), upTo: "astra", tries: 1 }), "astra");
+  assert.equal(climb(sessions.thread(ROOT, third.id), { ...readConfig(), tries: undefined }), "", "three, unless it is said");
+  assert.equal(climb(sessions.thread(ROOT, third.id).map((t) => ({ ...t, review: true }))), "", "with Review on, the user says");
   assert.equal(climb(sessions.thread(ROOT, third.id), { ...readConfig(), upTo: "none" }), "");
 });
 
@@ -62,7 +64,7 @@ test("the checks say it twice: the third time a stronger one corrects it", async
   assert.deepEqual([model(), three.given?.climbed], ["gpt-6.2-sol", true]);
   assert.match(it.heard[0].messages.at(-1).content, /another model tried this/);
   const done = await go(approved(three)!);
-  assert.deepEqual([done.checks!.every((c) => c.ok), mayAsk(done, false)], [true, ""]);
+  assert.deepEqual([done.checks!.every((c) => c.ok), mayAsk([done], false)], [true, ""]);
 });
 
 test("something else asked for after a change that was right starts the count again", async () => {
@@ -74,7 +76,7 @@ test("something else asked for after a change that was right starts the count ag
   s = await go(approved(await go(reply(s, "Good. Now this")))!);
   it.says = [wrong, { content: "Hm." }];
   s = await go(reply(s, "no"));
-  assert.deepEqual([s.given?.climb, mayAsk(s, false)], [undefined, "sol"]);
+  assert.deepEqual([s.given?.climb, mayAsk([s], false)], [undefined, "sol"]);
 });
 
 test("above is only of the same account, and with its key", () => {

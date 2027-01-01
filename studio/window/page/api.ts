@@ -10,7 +10,7 @@ import type { Use } from "../../engine/talk.ts";
 import type { CodeTypes, CheckResult, Site } from "../../loopar/contract.ts";
 
 export type { Releasing, Use, AppInfo, Fact, Found, Gone, Hit, Listed, CheckResult, ChangedFile, CodeTypes, FileDiff, Finding, Site };
-export type Turn = Omit<Session, "changes" | "given"> & { waits: boolean; corrects: boolean; to: string | null; dir: string | null; /** Of the last one: the model of the conversation, a stronger one that would correct it by itself, and one you may ask for. */ using?: string; by?: string; higher?: string };
+export type Turn = Omit<Session, "changes" | "given"> & { waits: boolean; corrects: boolean; to: string | null; dir: string | null; /** Of the last one: the model of the conversation, a stronger one that would correct it by itself, and one you may ask for. */ using?: string; by?: string; higher?: string; /** How many times the price of the one in use. */ times?: number; /** That one is who reviews: with it, nobody would. */ alone?: boolean };
 export interface Brief { id: string; app: string; apps: string[]; /** The files it knew, and the most it did with each. */ files: Record<string, Use>; task: string; title: string; status: Session["status"]; at: number; summary: string; waits: boolean; applied: boolean; failed: number }
 export interface Loopar {
   path: string; name: string; folder: string; gone: boolean; error: string; busy: string; version: string; mode: "development" | "production" | null; locked: boolean; port: number | null; sites: Site[];
@@ -18,9 +18,11 @@ export interface Loopar {
 }
 /** Its name, what it does, and if it is of working on Loopar itself. */
 export type Command = [string, string, boolean?];
-export interface State { version: string; loopars: Loopar[]; preview: number; model: { label: string; framework: string } | null; /** Those with a key, and the ones that are chosen. */ models: { id: string; label: string; price: { input: number; output: number } }[]; usual: { app: string; framework: string }; spent: number; monthly: number; commands: Command[]; extensions: string[]; machine: Turn | null }
+export interface State { version: string; loopars: Loopar[]; preview: number; model: { label: string; framework: string } | null; /** Those with a key, and the ones that are chosen. */ models: { id: string; label: string; price: { input: number; output: number } }[]; /** Who reviews, or "". */ reviewer: string; usual: { app: string; framework: string }; spent: number; monthly: number; commands: Command[]; extensions: string[]; machine: Turn | null }
 export interface Pushing { files: (ChangedFile & { on: boolean })[]; version: VersionState; bump: "none" | "patch" | "minor"; remote: string; ahead: number; behind: number; who: Who; secrets: string[]; versions: { patch: string | null; minor: string | null }; message: string }
-export interface ModelConfig { use: string; monthly: number; framework?: string; upTo?: string; other?: { label: string; model: string; baseURL: string; price: { input: number; output: number } }; has: string[]; /** The strongest first: those that may go on by themselves while nobody chose. */ byItself: string[]; presets: { id: string; label: string; provider: string; key: string; price: { input: number; output: number }; power: number }[] }
+export interface ModelRow { id: string; own: boolean; label: string; provider: string; key: string; model: string; baseURL: string; price: { input: number; cached: number; output: number }; sees?: boolean; /** Its level with code, when it is known. */ power?: number }
+interface Spent { name: string; cost: number; times: number }
+export interface ModelConfig { use: string; monthly: number; framework?: string; upTo?: string; tries: number; perTask: number; reviewer?: string; /** The providers there is a key of. */ has: string[]; /** Up to which level one may go on by itself, while nobody chose. */ byItself: number; levels: number; models: ModelRow[]; providers: { id: string; label: string; baseURL: string }[]; spending: { total: number; models: Spent[]; apps: Spent[] } }
 
 export const FRAMEWORK = "loopar";
 export const STUDIO = "@studio";

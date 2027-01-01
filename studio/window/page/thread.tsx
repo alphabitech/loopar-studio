@@ -1,7 +1,7 @@
 /** The conversation: what was asked, what it is doing or did, and what waits for you. A detour by the framework goes beside. */
 import { useLayoutEffect, useRef, useState } from "react";
 import { failedOf, partsOf, toldOf } from "../../lib/activity.ts";
-import { FRAMEWORK, lasting, nameOf, plural, STUDIO, type Turn } from "./api.ts";
+import { FRAMEWORK, lasting, money, nameOf, plural, STUDIO, type Turn } from "./api.ts";
 import { Given } from "./attach.tsx";
 import { Dialog, Diamond, Icon, keep, kept } from "./pieces.tsx";
 import { Kind } from "./tree.tsx";
@@ -79,6 +79,7 @@ function Looked({ t, root, doing }: { t: Turn; root: string; doing: Doing }) {
   </>;
 }
 
+const dearer = (t: Turn) => ((t.times ?? 0) > 1 ? ` (${t.times}× the price)` : "");
 function Findings({ t, last, files, doing }: { t: Turn; last: boolean; files: string[]; doing: Doing }) {
   const said = (text: string) => <Line text={text} files={files} onOpen={doing.open} />;
   const list = t.findings!;
@@ -115,7 +116,39 @@ function Checks({ t, doing }: { t: Turn; doing: Doing }) {
 }
 
 /** The one in use isn't getting it right, and there is another above it. */
-const Stronger = ({ t, doing }: { t: Turn; doing: Doing }) => (t.higher ? <button onClick={() => doing.next(t.id, "stronger")}>Try with {t.higher}</button> : null);
+const Stronger = ({ t, doing }: { t: Turn; doing: Doing }) => (t.higher ? <button onClick={() => doing.next(t.id, "stronger")}>Try with {t.higher}{t.alone && ", without review"}{dearer(t)}</button> : null);
+
+/** What it gave in a closed copy, before anything is written. */
+function TriedIt({ t, doing }: { t: Turn; doing: Doing }) {
+  const it = t.tried;
+  if (!it || t.applied || t.discarded || !t.diffs?.length) return null;
+  if (it.why) return <p className="tried"><Icon name="step" /><span>It wasn't tried in a copy. {it.why}</span></p>;
+  const bad = it.checks.filter((c) => !c.ok), tests = it.checks.some((c) => c.name === "tests"), names = ["types", "layers", ...(tests ? [plural(it.files.length, "test file")] : [])];
+  return <>
+    <p className={`tried ${bad.length ? "bad" : "good"}`} title={it.files.join("\n")}><Icon name={bad.length ? "close" : "check"} /><span>{bad.length ? `Tried in a copy, and it isn't right: ${bad.map((c) => `${c.name}, ${c.note}`).join("; ")}` : `Tried in a copy: ${names.slice(0, -1).join(", ")} and ${names.at(-1)} pass${tests ? "" : ". No test names what it changes"}`}</span></p>
+    {bad.length > 0 && <ul className="findings">{bad.flatMap((c) => c.problems.slice(0, 12).map((p, i) => <li key={`${c.name}${i}`} className="high"><p>{p.text}</p>{p.line > 0 && <button className="link" onClick={() => doing.open(p.file, p.line)}>{p.file}:{p.line}</button>}</li>))}</ul>}
+  </>;
+}
+
+/** What the other model said, round by round. */
+/** Who made it is who reviewed it. */
+const itself = (t: Turn) => (t.model && t.reviews?.at(-1)?.by === t.model ? ", the same that made it" : "");
+
+function Reviewed({ t, files, doing }: { t: Turn; files: string[]; doing: Doing }) {
+  const [open, setOpen] = useState(false), all = t.reviews ?? [];
+  // While it goes on, its steps say it.
+  if (t.status === "running" || !t.review || !["change", "repair", "analyze"].includes(t.task) || t.next || t.command) return null;
+  if (!all.length) return t.status === "done" ? <p className="tried"><Icon name="eye" /><span>Not reviewed: it changes nothing, and says nothing of the code to check</span></p> : null;
+  const r = all.at(-1)!, words = !t.diffs?.length, fixed = r.fixed ?? [], said = (text: string) => <Line text={text} files={files} onOpen={doing.open} />;
+  const notes = r.objections.length ? plural(r.objections.length, "note") : "", who = `Reviewed by ${r.by}${itself(t)}`;
+  const how = r.error ? `${r.by ? `${r.by} couldn't review it` : "It wasn't reviewed"}. ${r.error}` : words ? `${who}: ${notes ? `${plural(r.objections.length, "thing")} put right in the answer` : "it finds nothing wrong"}`
+    : `${who}: ${fixed.length ? `it corrected ${plural(fixed.length, "thing")}, proved with a test${notes && `, and leaves ${notes}`}` : notes ? `it proves nothing wrong, and leaves ${notes}` : "it finds nothing wrong"}`;
+  const one = (o: (typeof fixed)[number], kind: string) => <div key={kind + o.title}><small>{kind}</small><b>{said(o.title)}</b><p>{said(o.why)}</p>{o.file && <button className="link" onClick={() => doing.open(o.file, o.line)}>{o.file}{o.line ? `:${o.line}` : ""}</button>}</div>;
+  return <div className="reviewed">
+    <button className={`tried ${r.error ? "warn" : "good"}`} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="eye" /><span>{how}</span><Icon name="chevron" /></button>
+    {open && <div className="said">{r.said && <p>{said(r.said)}</p>}{fixed.map((o) => one(o, "Corrected"))}{r.objections.map((o) => one(o, words ? "Put right" : "Note"))}{!words && !!notes && <p>If you want a note corrected, say it below.</p>}</div>}
+  </div>;
+}
 
 function Actions({ t, doing }: { t: Turn; doing: Doing }) {
   const yes = (label: string, what: "approve" | "correct" = "approve") => <button className="yes" autoFocus onClick={() => doing.next(t.id, what)}>{label}</button>;
@@ -166,7 +199,7 @@ function One({ t, by, last, looks, files, root, doing }: { t: Turn; /** The mode
   return <article className={`turn ${last ? "last" : ""}`}>
     <Diamond kind={kindOf(t, last)} />
     <h3>{askedOf(t)}</h3>
-    {by && !t.title.includes(by) && <p className="by">{by}</p>}
+    {t.model && (t.cost > 0 || by) && <p className="by" title={t.reviews?.length ? "What it cost, with its review" : "What it cost"}>{t.model}{t.cost > 0 && `, ${money(t.cost)}`}{!!t.reviews?.length && !t.reviews.at(-1)!.error && " with its review"}</p>}
     {t.look && looks && <button className="with" title={t.look.file} onClick={() => doing.open(t.look!.file, t.look!.from)}><Kind path={t.look.file} />{t.look.file.split("/").at(-1)}{linesOf(t.look)}</button>}
     {!!t.attached?.length && <Given files={t.attached} root={root} />}
     <Steps t={t} />
@@ -180,6 +213,8 @@ function One({ t, by, last, looks, files, root, doing }: { t: Turn; /** The mode
     <Checks t={t} doing={doing} />
     {!!t.list?.length && <ul className="made">{t.list.slice(0, 40).map((x, i) => <li key={i}>{x}</li>)}</ul>}
     {!!t.diffs?.length && <ul className="diffs">{t.diffs.map((d) => <li key={d.path}><button onClick={() => (last && !t.applied ? doing.look(t.id, d.path) : doing.open(d.path, 0))}><Kind path={d.path} /><span>{d.path.startsWith(`apps/${t.app}/`) ? d.path.slice(`apps/${t.app}/`.length) : d.path}</span><ins>+{d.added}</ins>{d.removed > 0 && <del>−{d.removed}</del>}</button></li>)}</ul>}
+    <TriedIt t={t} doing={doing} />
+    <Reviewed t={t} files={files} doing={doing} />
     {last && <Actions t={t} doing={doing} />}
   </article>;
 }

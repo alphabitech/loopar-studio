@@ -47,8 +47,28 @@ export class GaveUp extends Error {}
 /** The model to work with; says what is missing. */
 export function model(app = "", use = ""): Chosen {
   const m = chosen(readConfig(), app, use);
-  if (!m) throw new Error("Choose a model and give its key first: in Model, or with  loopar studio model.");
+  if (!m) throw new Error("Choose a model and give its key first: in Settings, or with  loopar studio model.");
   return m;
+}
+
+/** Whether it answers, and uses what it is given: without that it can't work here. */
+export async function tryModel(id: string) {
+  const m = model("", id);
+  if (m.id !== id) throw new Error("It has no key yet.");
+  let cost = 0;
+  const hello = tool("ready", "Say that you are ready.", { word: { type: "string" } }, ["word"], { run: async () => "" }), signal = AbortSignal.timeout(60_000);
+  try {
+    const said = await (speaksResponses(m.baseURL) ? readResponses : readChat)(m, {
+      messages: [{ role: "user", content: "Call the tool ready with the word yes. Write nothing else." }], tools: [hello.spec], signal, counted: true,
+      onUsage: (usage) => { cost += costOf(m.price, usage); noteSpend({ app: "", task: "try", model: m.model, usage, cost: costOf(m.price, usage) }); },
+    });
+    if (!said.tool_calls?.length) throw new Error(`${m.label} answers, but it doesn't use the tools it is given: it can't work here.`);
+  } catch (e: any) {
+    if (e?.status === 401 || e?.status === 403) throw new Error(`${m.provider} doesn't accept the key.`);
+    if (e?.status === 404) throw new Error(`${m.provider} has no model ${m.model}, or your account can't use it.`);
+    throw e;
+  }
+  return { said: `${m.label} answers, and uses the tools (${money(cost)})` };
 }
 
 export async function converse({ app, use = "", task, messages, tools, signal, onStep, onCost, onTurn, spent = 0 }: {
@@ -64,8 +84,8 @@ export async function converse({ app, use = "", task, messages, tools, signal, o
   let lighter = false;
   const guard = () => {
     const month = spentThisMonth();
-    if (month >= config.monthly) throw new Error(`The limit of this month is reached (${money(month)} of ${money(config.monthly)}). Change it in Model, or with  loopar studio model.`);
-    if (spent >= config.perTask) throw new Error(`This task reached its limit (${money(config.perTask)}). What it found so far is above; ask for something smaller, or change the limit in Model.`);
+    if (month >= config.monthly) throw new Error(`The limit of this month is reached (${money(month)} of ${money(config.monthly)}). Change it in Settings, or with  loopar studio model.`);
+    if (spent >= config.perTask) throw new Error(`This task reached its limit (${money(config.perTask)}). What it found so far is above; ask for something smaller, or change the limit in Settings.`);
   };
   const turn = async () => {
     for (let attempt = 1; ; attempt++) {
@@ -79,10 +99,10 @@ export async function converse({ app, use = "", task, messages, tools, signal, o
         signal?.throwIfAborted();
         if (counted && e?.status === 400 && /stream_options|include_usage/i.test(String(e?.message))) { counted = false; continue; }
         if (attempt < 3 && dropped(e)) continue;
-        if (e?.status >= 400 && e.status < 500 && messages.some((x) => x.picture || x.file) && /image|vision|modal|unknown variant|\bfile|content.{0,20}(type|string)/i.test(String(e?.message))) throw new Error(`${m.label} doesn't take ${messages.some((x) => x.file) ? "this kind of file" : "pictures"}. Choose one that does in Model, or start a new conversation without it.\nIt said: ${String(e.message).slice(0, 300)}`);
+        if (e?.status >= 400 && e.status < 500 && messages.some((x) => x.picture || x.file) && /image|vision|modal|unknown variant|\bfile|content.{0,20}(type|string)/i.test(String(e?.message))) throw new Error(`${m.label} doesn't take ${messages.some((x) => x.file) ? "this kind of file" : "pictures"}. Choose one that does in Settings, or start a new conversation without it.\nIt said: ${String(e.message).slice(0, 300)}`);
         // More than this model takes: what it read first goes.
         if (!lighter && (e?.status === 400 || e?.status === 413) && /context.{0,30}(length|window|limit)|too (long|large|many tokens)|maximum.{0,30}tokens/i.test(String(e?.message)) && lighten(messages, 40_000)) { lighter = true; continue; }
-        if (e?.status === 401 || e?.status === 403) throw new Error(`${m.provider} doesn't accept the key. Give it again in Model, or with  loopar studio model.`);
+        if (e?.status === 401 || e?.status === 403) throw new Error(`${m.provider} doesn't accept the key. Give it again in Settings, or with  loopar studio model.`);
         if (e?.status === 402 || /insufficient.{0,20}(balance|quota)/i.test(String(e?.message))) throw new Error(`Your account at ${m.provider} has no credit left.`);
         throw e;
       }

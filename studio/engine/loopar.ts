@@ -67,13 +67,17 @@ export function cleanEnv(more: Record<string, string> = {}, own = ""): NodeJS.Pr
   return env as NodeJS.ProcessEnv;
 }
 
+/** A closed place to run it in (apart.ts): what goes around the program, and all the environment it has. */
+export interface Within { bun: string; around: (command: string, args: string[]) => [string, string[]]; env: Record<string, string> }
+
 export interface Ran { code: number; out: string }
 
 /** Run a program to its end, with everything it starts stopped if we are. `onLine`: as it speaks. */
-export function run(command: string, args: string[], { cwd, input, env = {}, signal, timeoutMs = 5 * 60_000, onLine, errors = true, max = 4_000_000 }: { cwd: string; input?: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; onLine?: (line: string) => void; errors?: boolean; /** Of what it says, the last of it. */ max?: number }): Promise<Ran> {
+export function run(command: string, args: string[], { cwd, input, env = {}, signal, timeoutMs = 5 * 60_000, onLine, errors = true, max = 4_000_000, within }: { cwd: string; input?: string; env?: Record<string, string>; signal?: AbortSignal; timeoutMs?: number; onLine?: (line: string) => void; errors?: boolean; /** Of what it says, the last of it. */ max?: number; within?: Within }): Promise<Ran> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
-    const child = spawn(command, args, { cwd, env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...env }, path.basename(command) === "bun" ? command : ""), stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+    const [program, all] = within ? within.around(command, args) : [command, args];
+    const child = spawn(program, all, { cwd, env: within ? { ...within.env, ...env } : cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...env }, path.basename(command) === "bun" ? command : ""), stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
     let out = "", late = false, line = "";
     const add = (b: Buffer) => {
       out = (out + b).slice(-max);
@@ -105,9 +109,9 @@ export const knowsUs = (root: string) => fs.existsSync(path.join(root, AGENT));
 const OLD = "This Loopar is older than Studio. Bring it up to date first (loopar update): then it can be worked on from here.";
 
 /** Ask one of its ops. */
-export async function call<K extends keyof Ops>(root: string, op: K, args: Ops[K][0], { signal, timeoutMs = 60_000 }: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Ops[K][1]> {
+export async function call<K extends keyof Ops>(root: string, op: K, args: Ops[K][0], { signal, timeoutMs = 60_000, within }: { signal?: AbortSignal; timeoutMs?: number; within?: Within } = {}): Promise<Ops[K][1]> {
   if (!knowsUs(root)) throw Object.assign(new Error(OLD), { code: "OLD" });
-  const { out } = await run(runtime(root), [AGENT, op, "-"], { cwd: root, input: JSON.stringify(args), signal, timeoutMs, max: 64_000_000 });
+  const { out } = await run(within?.bun ?? runtime(root), [AGENT, op, "-"], { cwd: root, within, input: JSON.stringify(args), signal, timeoutMs, max: 64_000_000 });
   const line = out.split("\n").findLast((l) => l.startsWith('{"agent":'));
   if (!line) throw Object.assign(new Error(`This Loopar's own code doesn't load:\n${out.trim().slice(-800) || "it ended without a word"}`), { code: "BROKEN" });
   const reply = JSON.parse(line) as Reply<Ops[K][1]>;

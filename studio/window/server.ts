@@ -17,7 +17,9 @@ import { badFolder, badPort, clashing, folder, freePort, nameIn, newFolder, shor
 import { prepare, refusal, send, type Send } from "../engine/push.ts";
 import * as sessions from "../engine/session.ts";
 import type { Session, Task } from "../engine/session.ts";
-import { modelInfo, setModel } from "../engine/model.ts";
+import { tryModel } from "../engine/chat.ts";
+import { dropModel, modelInfo, saveModel, setKey, setModel } from "../engine/model.ts";
+import { reviewerLabel } from "../engine/review.ts";
 import { release, releasing, suggestNotes } from "../engine/release.ts";
 import { inherited, labelOf, mayAsk, usedIn } from "../engine/ladder.ts";
 import { chosen, readConfig, ready, spentThisMonth, usual } from "../engine/settings.ts";
@@ -131,15 +133,17 @@ function looking(root: string, given: any): Session["look"] {
 
 /** The last one, with who would go on: the model of the conversation, the one that would correct it, and the stronger one there is. */
 function now(thread: Session[]) {
-  const s = thread.at(-1)!, corrects = !!correcting(s), config = readConfig(), use = usedIn(s, config), to = corrects ? inherited(thread, s.app, true, config) : "", higher = mayAsk(s, corrects, config);
-  return { ...told(s), using: use, by: to && to !== use ? labelOf(to, config) : "", higher: higher && labelOf(higher, config) };
+  const s = thread.at(-1)!, corrects = !!correcting(s), config = readConfig(), use = usedIn(s, config), to = corrects && !s.review ? inherited(thread, s.app, true, config) : "", higher = mayAsk(thread, corrects, config);
+  // What it reads, that is most of it, beside what it costs now.
+  const price = (id: string) => ready(config).find((m) => m.id === id)?.price.input ?? 0, times = higher && price(use) ? Math.round(price(higher) / price(use)) : 0;
+  return { ...told(s), times, using: use, by: to && to !== use ? labelOf(to, config) : "", higher: higher && labelOf(higher, config), alone: !!higher && !!s.review && config.reviewer === higher };
 }
 
 /** The model the user chose for this conversation. */
 function useOf(given: unknown, app: string) {
   if (!given) return {};
   const config = readConfig(), id = String(given);
-  if (!ready(config).some((m) => m.id === id)) throw new No("There is no key for that model: give it in Model.", 409, "MODEL");
+  if (!ready(config).some((m) => m.id === id)) throw new No("There is no key for that model: give it in Settings.", 409, "MODEL");
   return { use: id === usual(config, app) ? "" : id };
 }
 
@@ -161,10 +165,10 @@ function commandOf(text: string) {
 }
 
 /** Words, or a command: about an app, about the whole Loopar when none is chosen, or in answer to a session. */
-function ask(root: string, { app: given, text: raw, session, look: open, picture, attached, use }: { use?: unknown; app?: string; text: string; session?: string; look?: unknown; picture?: unknown; attached?: unknown }) {
+function ask(root: string, { app: given, text: raw, session, look: open, picture, attached, use, review }: { use?: unknown; /** Another model reviews what is proposed; without it, as it was in the conversation. */ review?: unknown; app?: string; text: string; session?: string; look?: unknown; picture?: unknown; attached?: unknown }) {
   const files = attachedBy(root, attached), text = String(raw || "").trim() || (files.length ? "See what I attached." : "");
   /** They go with it, whatever it is. */
-  const go = (n: Next) => start(root, { ...n, more: { ...n.more, ...useOf(use, n.app), ...(files.length ? { attached: files } : {}) } });
+  const go = (n: Next) => start(root, { ...n, more: { ...n.more, ...useOf(use, n.app), ...(typeof review === "boolean" ? { review } : {}), ...(files.length ? { attached: files } : {}) } });
   if (!text) throw new No("Say what to do.");
   if (isStudio(root)) {
     // There is only one thing here.
@@ -199,14 +203,16 @@ function ask(root: string, { app: given, text: raw, session, look: open, picture
   return go({ task: "change", app, text: asked(own!, c.rest), more: { ...more, look } });
 }
 
-const higher = (s: Session) => { const to = mayAsk(s, !!correcting(s)); return to ? stronger(s, to) : null; };
+/** What is wrong is told as it is. */
+const settle = <T,>(change: () => T): T => { try { return change(); } catch (e: any) { throw new No(e.message); } };
+const higher = (root: string, s: Session) => { const to = mayAsk(sessions.thread(root, s.id), !!correcting(s)); return to ? stronger(s, to) : null; };
 
-function onward(root: string, { session, what, picked = [], use }: { use?: unknown; session: string; what: "approve" | "fix" | "correct" | "ran" | "stronger"; picked?: number[] }) {
+function onward(root: string, { session, what, picked = [], use, review }: { use?: unknown; review?: unknown; session: string; what: "approve" | "fix" | "correct" | "ran" | "stronger"; picked?: number[] }) {
   const s = sessions.read(root, session);
   if (!s) throw new No("That work isn't there any more.", 404);
-  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : what === "ran" ? ranCommand(s) : what === "stronger" ? higher(s) : approved(s);
+  const next = what === "fix" ? fixing(s, picked) : what === "correct" ? correcting(s) : what === "ran" ? ranCommand(s) : what === "stronger" ? higher(root, s) : approved(s);
   if (!next) throw new No(what === "fix" ? "Choose at least one." : "There is nothing to do with it any more.");
-  const on = start(root, { ...next, more: { ...next.more, ...(what === "stronger" ? {} : useOf(use, next.app)) } });
+  const on = start(root, { ...next, more: { ...next.more, ...(what === "stronger" ? {} : useOf(use, next.app)), ...(typeof review === "boolean" ? { review } : {}) } });
   if (what === "ran") sessions.save(root, { ...s, next: on.id });
   return on;
 }
@@ -242,7 +248,7 @@ const GET: Record<string, (q: Q) => unknown> = {
     const config = readConfig(), model = chosen(config);
     return {
       version: pkg.version, loopars: await everyOne(), preview: preview.port,
-      model: model && { label: model.label, framework: config.framework ? chosen(config, FRAMEWORK)?.label ?? "" : "" }, models: ready(config), usual: { app: usual(config), framework: usual(config, FRAMEWORK) }, spent: spentThisMonth(), monthly: config.monthly,
+      model: model && { label: model.label, framework: config.framework ? chosen(config, FRAMEWORK)?.label ?? "" : "" }, models: ready(config), reviewer: reviewerLabel(config), usual: { app: usual(config), framework: usual(config, FRAMEWORK) }, spent: spentThisMonth(), monthly: config.monthly,
       commands: [["/analyze", "Check it and review its code"], ["/repair", "Find why it broke and propose the fix"], ...commands().map((c) => [c.name, c.what, c.framework]), ["/new", "Make a new app: what it is for, in your words"], ["/update", "Bring this Loopar up to date"], ["/start", "Start its server"], ["/restart", "Restart its server"], ["/stop", "Stop its server"]],
       extensions: extensions().map((e) => e.name),
       machine: sessions.list(MACHINE, 1).map(told)[0] ?? null,
@@ -402,7 +408,8 @@ const POST: Record<string, (b: Q) => unknown> = {
   },
   async terminal({ root: r, app: a, kind }) { const root = rootOf(r), app = a && !whole(a) ? appOf(root, a) : ""; try { return await openTerminal(root, app, kind === "loopar" ? "loopar" : "shell"); } catch (e: any) { throw new No(e.message); } },
   "terminal-close": ({ id }) => closeTerminal(String(id)),
-  model(b) { try { return setModel(b); } catch (e: any) { throw new No(e.message); } },
+  model: (b) => settle(() => setModel(b)), "save-model": (b) => settle(() => saveModel(b)), "drop-model": ({ id }) => settle(() => dropModel(String(id))), key: ({ slot, key }) => settle(() => setKey(String(slot), String(key ?? ""))),
+  "try-model": async ({ id }) => { try { return await tryModel(String(id)); } catch (e: any) { throw new No(String(e?.message || e).slice(0, 400)); } },
   async install({ dir, port: p }) {
     const taken = new Map((await everyOne()).flatMap((l) => (l.port ? [[l.port, l.name] as [number, string]] : [])));
     const no = badFolder(String(dir || "")) || badPort(p, taken);

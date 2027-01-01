@@ -220,6 +220,34 @@ test("of the log only what went wrong, without keys", () => {
   assert.deepEqual(recent({ out: [start(1), start(2), start(3), start(4)], err: ["2026-12-01 10:00:01.000: Error: old", "  of that day", "2026-12-02 10:00:01.000: Error: this", "  and its detail"] }), ["Error: this", "  and its detail"]);
 });
 
+test("models are added, changed and taken out, each with the key of its provider", async () => {
+  const { dropModel, modelInfo, saveModel, setKey, setModel } = await import("../studio/engine/model.ts"), before = readConfig();
+  const haiku = { provider: "anthropic", model: "claude-haiku-5-5", label: "Haiku", input: "0.1", output: "0.5" }, mine = () => modelInfo().models.filter((m) => m.own).map((m) => [m.id, m.label, m.key]);
+  try {
+    // The one that was added when it could be only one stays, with its key and what it did.
+    writeConfig({ ...before, use: "luna", reviewer: "other", keys: { openai: "sk-openai", other: "sk-of-anthropic" }, other: { label: "Haiku", provider: "Haiku", key: "other", model: "claude-haiku-5-5", baseURL: "https://api.anthropic.com/v1", price: { input: 0.1, cached: 0.1, output: 0.5 } }, framework: undefined });
+    saveModel({ provider: "anthropic", model: "claude-sonnet", input: 2, cached: 0.1, output: "10", power: "4" });
+    assert.deepEqual([mine(), modelInfo().has, chosen(readConfig(), "", "other")!.apiKey, readConfig().reviewer], [[["other", "Haiku", "anthropic"], ["my-claude-sonnet", "claude-sonnet", "anthropic"]], ["openai", "anthropic"], "sk-of-anthropic", "other"]);
+    assert.throws(() => saveModel(haiku), /in the list already/);
+    for (const [bad, why] of [[{ model: "" }, /its id/], [{ input: "" }, /prices are needed/], [{ provider: "another", baseURL: "http://evil.io/v1" }, /https/], [{ id: "luna" }, /comes with Studio/]] as const) assert.throws(() => saveModel({ ...haiku, model: "x", ...bad }), why);
+    // Two of one provider with their level: the stronger one can go on.
+    saveModel({ ...haiku, id: "other", label: "Haiku 5.5", power: "2" });
+    const { above } = await import("../studio/engine/ladder.ts");
+    assert.equal(above("other"), "my-claude-sonnet");
+    // In this machine, without a key.
+    saveModel({ provider: "local", baseURL: "http://localhost:11434/v1", model: "qwen", input: 0, output: 0 });
+    assert.equal(setModel({ use: "my-qwen" }).ready, "qwen");
+    assert.throws(() => dropModel("my-qwen"), /choose another first/);
+    setModel({ use: "luna" });
+    assert.throws(() => setKey("openai", ""), /needs it/);
+    setKey("anthropic", "");
+    assert.deepEqual([readConfig().reviewer, modelInfo().has], [undefined, ["openai"]]);
+    dropModel("other"); dropModel("my-qwen");
+    assert.deepEqual(mine().map(([id]) => id), ["my-claude-sonnet"]);
+    assert.ok(!JSON.stringify(modelInfo()).includes("sk-openai"));
+  } finally { writeConfig(before); }
+});
+
 test("the model is told without its key, and what is wrong changes nothing", async () => {
   const { modelInfo, setModel } = await import("../studio/engine/model.ts"), before = readConfig();
   try {

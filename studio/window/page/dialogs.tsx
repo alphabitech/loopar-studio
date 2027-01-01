@@ -1,40 +1,7 @@
-/** What is asked over the page: the model, another Loopar, and whether you are sure. */
+/** What is asked over the page: another Loopar, and whether you are sure. */
 import { useEffect, useState } from "react";
-import { ago, get, money, post, type Gone, type ModelConfig } from "./api.ts";
+import { ago, get, post, type Gone } from "./api.ts";
 import { Dialog, Field } from "./pieces.tsx";
-
-export function Model({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [m, setM] = useState<ModelConfig | null>(null);
-  const [f, setF] = useState<Record<string, string>>({});
-  const [error, setError] = useState("");
-  useEffect(() => { void get<ModelConfig>("model").then((c) => { setM(c); setF({ use: c.use || "luna", monthly: String(c.monthly), framework: c.framework || "same", upTo: c.upTo || "", apiKey: "", label: c.other?.label ?? "", model: c.other?.model ?? "", baseURL: c.other?.baseURL ?? "", input: c.other ? String(c.other.price.input) : "", output: c.other ? String(c.other.price.output) : "" }); }, (e) => setError(e.message)); }, []);
-  if (!m) return <Dialog title="The model" onClose={onClose}><p>{error || "Reading"}</p></Dialog>;
-  const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const preset = m.presets.find((p) => p.id === f.use), has = m.has.includes(preset?.key ?? "other");
-  const above = preset ? m.presets.filter((p) => p.key === preset.key && p.power > preset.power).sort((a, b) => a.power - b.power) : [];
-  const upTo = f.upTo === "none" || above.some((p) => p.id === f.upTo) ? f.upTo : m.byItself.find((id) => above.some((p) => p.id === id)) ?? "none";
-  const save = async () => { try { await post("model", { use: f.use, monthly: f.monthly, framework: f.framework, upTo: f.upTo, apiKey: f.apiKey, other: f.use === "other" ? f : undefined }); onSaved(); onClose(); } catch (e: any) { setError(e.message); } };
-  return <Dialog title="The model" onClose={onClose}>
-    <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <p className="fine order">From the least to the most capable with code. In dollars, a million tokens that it reads and that it writes.</p>
-      <div className="models" role="radiogroup" aria-label="Model">{[...m.presets, { id: "other", label: "Another", provider: "Any that speaks as OpenAI does", price: null, power: 0 }].map((p) => <label key={p.id}><input type="radio" name="use" value={p.id} checked={f.use === p.id} onChange={set("use")} /><b>{p.label}</b>{p.power > 0 && <span className="power" role="img" aria-label={`Level ${p.power} of ${m.presets.length}`} title={`Level ${p.power} of ${m.presets.length}`}>{m.presets.map((_, i) => <i key={i} className={i < p.power ? "on" : ""} />)}</span>}<small>{p.provider}{p.price && `, ${money(p.price.input)} and ${money(p.price.output)}`}</small></label>)}</div>
-      {f.use === "other" && <div className="two">
-        <Field label="Its name"><input value={f.label} onChange={set("label")} /></Field><Field label="Its id" note="As its provider writes it"><input value={f.model} onChange={set("model")} /></Field>
-        <Field label="Address of its API"><input value={f.baseURL} onChange={set("baseURL")} placeholder="https://" /></Field><span />
-        <Field label="Price of what it reads" note="Dollars per million tokens"><input inputMode="decimal" value={f.input} onChange={set("input")} /></Field><Field label="Price of what it writes" note="Dollars per million tokens"><input inputMode="decimal" value={f.output} onChange={set("output")} /></Field>
-      </div>}
-      <Field label="Its key" note={has ? "There is one saved: empty keeps it." : "It is saved on this machine only, and only goes to its provider."}><input type="password" autoComplete="off" value={f.apiKey} onChange={set("apiKey")} /></Field>
-      <div className="two">
-        <Field label="At most, dollars a month"><input inputMode="decimal" value={f.monthly} onChange={set("monthly")} /></Field>
-        {<Field label="For the framework"><select value={f.framework} onChange={set("framework")}><option value="same">The same</option>{m.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}{m.other && <option value="other">{m.other.label}</option>}</select></Field>}
-      </div>
-      {above.length > 0 && <Field label="When it doesn't get it right" note="After two tries, a stronger one goes on in that conversation, with the same key. The limits are the same."><select value={upTo} onChange={set("upTo")}><option value="none">Stay with it</option>{above.map((p) => <option key={p.id} value={p.id}>Go up to {p.label}</option>)}</select></Field>}
-      <p className="fine">The provider receives the code it reads, never the records of a site.</p>
-      {error && <p className="bad">{error}</p>}
-      <div className="acts"><button className="yes">Save</button><button type="button" onClick={onClose}>Cancel</button></div>
-    </form>
-  </Dialog>;
-}
 
 export function Another({ onClose, onStarted, onAdded }: { onClose: () => void; onStarted: () => void; onAdded: (path: string) => void }) {
   const [dir, setDir] = useState(""), [port, setPort] = useState(""), [door, setDoor] = useState(false), [there, setThere] = useState("~/"), [error, setError] = useState(""), [mine, setMine] = useState(false);

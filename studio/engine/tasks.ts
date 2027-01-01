@@ -15,8 +15,10 @@ import { filesIn } from "./browse.ts";
 import { checkItself } from "./itself.ts";
 import { converse, model, PICTURE, pictured, tool, type Tool } from "./chat.ts";
 import { appDir, applyChanges, baseOf, type Change, coreShut, diffOf, Draft, FRAMEWORK, FRAMEWORK_CODE, hashOf, inProduction, partsOf, STUDIO, TEXT, whole } from "./files.ts";
-import { MAX_ATTEMPTS } from "./flow.ts";
 import { climb } from "./ladder.ts";
+import { noApart } from "./apart.ts";
+import { Trial, wrongIn } from "./tried.ts";
+import { doubted, reviewChange, reviewer, reviewWords } from "./review.ts";
 import { kindOf, partOf } from "../lib/kinds.ts";
 import { projectState } from "./state.ts";
 import { Guide } from "./guide.ts";
@@ -26,11 +28,9 @@ import { about, answers, call, logFiles, power, serverStatus } from "./loopar.ts
 import { onlyNew } from "./only-new.ts";
 import { chosen, readConfig, seesAll } from "./settings.ts";
 import * as sessions from "./session.ts";
-import type { Check, Did, Finding, Session, Step } from "./session.ts";
+import type { Check, Did, Finding, Review, Session, Step } from "./session.ts";
 import { look, pathOf, readable, type Seen } from "./site.ts";
 import { before, inFront, since } from "./talk.ts";
-
-export { MAX_ATTEMPTS };
 
 const S = (description: string) => ({ type: "string", description });
 const N = (description: string) => ({ type: "integer", description });
@@ -341,21 +341,29 @@ async function glance(w: Work, a: { path: unknown; phone?: boolean; site?: unkno
   return seen;
 }
 
-function editors({ draft, guide }: Talk, onDone: (a: { summary: string; explanation: string; see: string }) => void): Tool[] {
+/** To change the draft. */
+const editing = ({ draft, guide }: Pick<Talk, "draft" | "guide">): Tool[] => [
+  tool("edit_file", "Replace a text of a file with another. The text must be there exactly once.", { path: S("From the root: apps/<app>/…"), old_text: S("Exactly as it is, without line numbers"), new_text: S("What goes in its place") }, ["path", "old_text", "new_text"], {
+    did: (a) => ({ kind: "edit", of: String(a.path) }), step: (a) => `Editing ${a.path}`, run: (a) => { guide.before(draft.rel(a.path)); return draft.edit(a.path, a.old_text, a.new_text); },
+  }),
+  tool("write_file", "Create a file, or replace it whole.", { path: S("From the root: apps/<app>/…"), content: S("All of it") }, ["path", "content"], {
+    did: (a) => ({ kind: "edit", of: String(a.path) }), step: (a) => `Writing ${a.path}`, run: (a) => { guide.before(draft.rel(a.path)); return draft.write(a.path, a.content); },
+  }),
+];
+
+function editors({ draft, guide }: Talk, onDone: (a: { summary: string; explanation: string; see: string }) => void, trial: { on: boolean; run: () => Promise<string> }, asksReview: () => void): Tool[] {
   return [
-    tool("edit_file", "Replace a text of a file with another. The text must be there exactly once.", { path: S("From the root: apps/<app>/…"), old_text: S("Exactly as it is, without line numbers"), new_text: S("What goes in its place") }, ["path", "old_text", "new_text"], {
-      did: (a) => ({ kind: "edit", of: String(a.path) }), step: (a) => `Editing ${a.path}`, run: (a) => { guide.before(draft.rel(a.path)); return draft.edit(a.path, a.old_text, a.new_text); },
-    }),
-    tool("write_file", "Create a file, or replace it whole.", { path: S("From the root: apps/<app>/…"), content: S("All of it") }, ["path", "content"], {
-      did: (a) => ({ kind: "edit", of: String(a.path) }), step: (a) => `Writing ${a.path}`, run: (a) => { guide.before(draft.rel(a.path)); return draft.write(a.path, a.content); },
-    }),
+    ...editing({ draft, guide }),
     tool("drop_draft", "Throw away all you edited and isn't written, when the user doesn't want it.", {}, [], { did: () => ({ kind: "edit" }), step: () => "Leaving out what it had proposed", run: () => { draft.changes.clear(); return { ok: true }; } }),
-    tool("propose", "Show the user what you edited, to approve it. Call it once everything is edited; it ends your work.", { explanation: S("What was wrong or what this changes and why, in a few sentences. It isn't written until the user approves it: say what it will do, not that it is done"), summary: S("One line, in English, as a commit message"), see: S("The page of the site where it shows, if it shows in one: /desk/Night Shift/list. It is opened before and after writing it, to see that it breaks nothing") }, ["explanation", "summary"], {
+    tool("propose", `Show the user what you edited, to approve it. Call it once everything is edited; it ends your work.${trial.on ? " Before the user sees it, it is tried in a closed copy of the project: its types, its layers, and the tests that name what changes, with those you write. What fails because of it comes back to you, to correct it. So write a test for what matters of it, and don't ask the user to run them." : ""}`, { explanation: S("What was wrong or what this changes and why, in a few sentences. It isn't written until the user approves it: say what it will do, not that it is done"), summary: S("One line, in English, as a commit message"), see: S("The page of the site where it shows, if it shows in one: /desk/Night Shift/list. It is opened before and after writing it, to see that it breaks nothing"), review: { type: "boolean", description: "true only when the user asks, in their words, that the reviewer or another model reviews it. For what you proposed already too: call propose again with it" } }, ["explanation", "summary"], {
       ends: true,
-      run: (a) => {
+      run: async (a) => {
         if (!draft.changes.size) throw new Error("You haven't edited anything. Edit first, or answer with words if nothing has to change.");
         const wrong = draft.problems();
         if (wrong.length) throw new Error(wrong.join("\n"));
+        if (a.review === true) asksReview();
+        const bad = await trial.run();
+        if (bad) throw new Error(bad);
         onDone({ summary: String(a.summary || "").trim(), explanation: String(a.explanation || "").trim(), see: a.see ? readable(pathOf(a.see)) : "" });
       },
     }),
@@ -436,6 +444,7 @@ ${told(all)}
 
 First explain what fails, if anything does. Then read the parts that matter most (models, controllers, what handles money, permissions, public pages and queries) and look for real problems: something that gives a wrong result, that anybody could see or do without permission, that is slow with many records, or that breaks with ordinary data. Not the style of the code, not taste, not "could be". If it has pages, look at the main ones: something cut, on top of another or clearly out of its place is a problem too, of level low, in the file of that page.
 Confirm each one in the code before you report it. A few that are true are worth more than many doubtful ones; none is a fine answer. End with report.`);
+  const trial = new Trial(w.root, app, w.signal), reviewed = reviewerOf(w, trial, talk);
   const answer = await converse({
     app, use: w.s.use, task: "analyze", signal: w.signal, onStep: w.onStep, onCost: (c) => { w.s.cost += c; w.save(); }, onTurn: talk.keep, messages: talk.messages,
     tools: [
@@ -448,11 +457,13 @@ Confirm each one in the code before you report it. A few that are true are worth
         } } },
       }, ["overview", "findings"], {
         ends: true,
-        run: (a) => {
+        run: async (a) => {
           if (!Array.isArray(a.findings)) throw new Error("findings must be a list (empty when there is nothing).");
           const found: Finding[] = a.findings.slice(0, 8).map((f: any) => ({ title: String(f.title || "").trim(), why: String(f.why || "").trim(), file: String(f.file || ""), line: Number(f.line) || 0, level: LEVELS.includes(f.level) ? f.level : "medium", fix: f.fix === true && !!f.file && kindOf(String(f.file)) === "code" && !(app !== STUDIO && partOf(String(f.file)) === FRAMEWORK && coreShut(w.root)) }));
           const ghosts = found.filter((f) => f.file && !fs.existsSync(path.join(w.root, path.posix.normalize(`/${f.file}`))));
           if (ghosts.length) throw new Error(`These files don't exist: ${ghosts.map((f) => f.file).join(", ")}. Report only what you read.`);
+          const said = await reviewed(`${String(a.overview || "").trim()}\n\n${found.map((f, i) => `${i + 1}. [${f.level}] ${f.title} (${f.file}${f.line ? `:${f.line}` : ""})\n${f.why}`).join("\n") || "It found nothing to fix."}`);
+          if (said) throw new Error(`${doubted(said)}\nGive it by calling report again, whole.`);
           // What a check says is told, also when it was left out.
           found.push(...asFindings(all).filter((c) => !found.some((f) => f.file === c.file)));
           w.s.findings = found.sort((x, y) => LEVELS.indexOf(x.level) - LEVELS.indexOf(y.level));
@@ -460,7 +471,7 @@ Confirm each one in the code before you report it. A few that are true are worth
         },
       }),
     ],
-  });
+  }).finally(() => trial.done());
   // It ended with words: they are the answer, and what the checks found stays.
   if (!w.s.findings) { w.s.findings = asFindings(all); w.s.answer = answer; }
 }
@@ -505,7 +516,7 @@ const lacking = (w: Work): Tool => tool("make_entities", "When what is asked nee
 });
 
 /** It can't run anything: it asks, and the user runs it where they see it. */
-const asksToRun = (w: Work): Tool => tool("run_command", "Ask the user to run a command in the terminal, when neither your tools nor reading the code can tell: the tests, a script, the state of git, a build, installing a library. The user reads it and runs it or not, and you go on with what it says. It ends this turn: what you edited stays in your draft, but it isn't on disk, so the command doesn't see it. Types and layers are checked by themselves, and what changed in git is in what_changed: not for those. Never to read keys, .env files or records of people, nor to write code, which you do with your tools. One command, that ends by itself.", {
+const asksToRun = (w: Work): Tool => tool("run_command", "Ask the user to run a command in the terminal, when neither your tools nor reading the code can tell: the tests, a script, the state of git, a build, installing a library. The user reads it and runs it or not, and you go on with what it says. It ends this turn: what you edited stays in your draft, but it isn't on disk, so the command doesn't see it. Types, layers and the tests of what you propose are run by themselves, and what changed in git is in what_changed: not for those. Never to read keys, .env files or records of people, nor to write code, which you do with your tools. One command, that ends by itself.", {
   command: S("One line, as it is typed. This Loopar's Bun is `bun`; its scripts are in package.json: `bun run test`"), why: S("What you want to know or do with it, in one short sentence for the user, in their language"), at_root: { type: "boolean", description: "From the root of the Loopar, where its scripts are; without it, from the folder of the app" },
 }, ["command", "why"], {
   ends: true,
@@ -529,6 +540,40 @@ const stillWrong = (w: Work): Tool => tool("still_wrong", "When the user says th
 });
 const TAKEN_OVER = "\n\n[Note of the application: another model tried this before you, and it isn't right yet. What it wrote may be in the code, and what it explained may be false: see what_changed, look for the cause by yourself, and take away what isn't needed of what it did.]";
 
+/** It answered with what it saw in the code, and not only with words. */
+const saysOfCode = (w: Work, answer: string) => answer.length > 200 && w.s.steps.some((s) => ["read", "search", "compare"].includes(s.did?.kind ?? ""));
+
+/**
+ * The other model, when the user wants it, once for a change and once for an
+ * answer. True when it left something to put right in what was said; a change
+ * it corrects itself, in the draft. What it can't do stops nothing.
+ */
+function reviewerOf(w: Work, trial: Trial, talk: Talk) {
+  const { app } = w.s, { draft } = talk, done = new Set<string>();
+  return async (answer?: string) => {
+    const kind = answer === undefined ? "change" : "words";
+    if (!w.s.review || done.has(kind)) return null;
+    done.add(kind);
+    if (!reviewer()) { w.s.reviews = [{ by: "", said: "", objections: [], error: "Nobody is chosen to review: do it in Settings, Reviewer." }]; return null; }
+    const guide = new Guide(w.root, app, ["app"]), reads = ["read_guide", "read_file", "search_code", "read_attached", "what_changed"], own = { ...talk, guide, saw: () => {} };
+    const eyes = { w, trial, tools: readers(w, own).filter((t) => reads.includes(t.spec.function.name)), rules: known(w.root, app, guide) };
+    try {
+      const said = answer === undefined ? await reviewChange(eyes, draft, editing(own)) : await reviewWords(eyes, answer), n = said.objections.length, fixed = said.fixed?.length ?? 0;
+      w.s.reviews = [said];
+      w.settle("ok", fixed ? `it corrected ${fixed}` : n ? `${n} ${answer === undefined ? "note" : "objection"}${n > 1 ? "s" : ""}` : "it finds nothing wrong");
+      return n || fixed ? said : null;
+    } catch (e: any) {
+      w.signal.throwIfAborted();
+      w.s.reviews = [{ by: reviewer()?.label ?? "", said: "", objections: [], error: String(e?.message || e).split("\n")[0]!.slice(0, 300) }];
+      w.settle("warn", "it couldn't");
+      return null;
+    }
+  };
+}
+
+/** What it may correct by itself of what fails in the copy, before you see it as it is. */
+const CORRECTIONS = 2;
+
 async function propose(w: Work, what: string, ask: string, more: Tool[] = []) {
   if ((await about(w.root)).locked) throw new Error("This server is in production: apps are changed where they are developed, not here. /analyze works.");
   const { app } = w.s;
@@ -537,7 +582,20 @@ async function propose(w: Work, what: string, ask: string, more: Tool[] = []) {
   const talk = talkOf(w, app === FRAMEWORK ? ["framework"] : ["app"]), { draft, waiting } = talk;
   talk.ask(what, `${ask}${w.s.given?.climbed ? TAKEN_OVER : ""}`);
   w.step("Thinking about it", "run", "", { kind: "think" });
-  const answer = await converse({
+  const trial = new Trial(w.root, app, w.signal);
+  let tries = 0;
+  const reviewed = reviewerOf(w, trial, talk);
+  let corrected: Review | null = null;
+  const tryIt = async () => {
+    const tried = await trial.of(draft.list(), (label) => w.step(label, "run", "", { kind: "check" }));
+    w.s.tried = tried;
+    if (!tried || tried.why) { if (tried) w.settle("warn", "it couldn't be tried"); corrected = await reviewed(); return ""; }
+    const bad = tried.checks.filter((c) => !c.ok), again = bad.length > 0 && ++tries <= CORRECTIONS;
+    w.settle(!bad.length ? "ok" : again ? "warn" : "fail", bad.map((c) => c.note).join("; "));
+    if (!again) corrected = await reviewed();
+    return again ? `It isn't shown yet: it was tried in a copy of the project, and because of it this fails:\n${wrongIn(tried)}\n\nCorrect it, and call propose again. If it is a test that says how it was before, and what is asked changes that, correct the test.` : "";
+  };
+  const turn = () => converse({
     app, use: w.s.use, task: w.s.task, signal: w.signal, onStep: w.onStep, onCost: (c) => { w.s.cost += c; w.save(); }, onTurn: talk.keep, messages: talk.messages,
     tools: [...readers(w, talk), ...editors(talk, ({ summary, explanation, see }) => {
       w.s.changes = draft.list();
@@ -545,12 +603,27 @@ async function propose(w: Work, what: string, ask: string, more: Tool[] = []) {
       w.s.summary = summary;
       w.s.answer = explanation;
       w.s.see = app === STUDIO ? "" : see;
-    }), asksToRun(w), stillWrong(w), ...more],
+    }, { on: !noApart(w.root), run: tryIt }, () => { w.s.review = true; }), asksToRun(w), stillWrong(w), ...more],
   });
+  let answer = "";
+  try {
+    answer = await turn();
+    // What it says of the code it read is checked too, before it is told.
+    for (let said; !w.s.changes && !w.s.command && !w.s.given?.climb && !w.lacks && saysOfCode(w, answer) && (said = await reviewed(answer));) {
+      talk.messages.push({ role: "user", content: doubted(said) });
+      answer = await turn() || answer;
+    }
+  } finally { trial.done(); }
+  // Who made it doesn't know that it isn't as it left it.
+  if (w.s.changes && corrected?.fixed?.length) {
+    talk.messages.push({ role: "user", content: `[Note of the application: before the user saw your proposal, ${corrected.by} corrected this in it, and your draft has it:\n${corrected.fixed.map((f) => `- ${f.title}: ${f.why}`).join("\n")}\nRead those files again before you change them.]` });
+    talk.keep();
+  }
   if (w.s.changes || w.s.command || w.s.given?.climb) return;
   w.s.answer = answer;
+  w.s.tried = null;
   // It only answered: what waited for approval goes on waiting.
-  if (waiting && same(draft.list(), waiting.changes!)) Object.assign(w.s, { changes: waiting.changes, diffs: waiting.diffs, summary: waiting.summary, see: waiting.see, attempt: waiting.attempt });
+  if (waiting && same(draft.list(), waiting.changes!)) Object.assign(w.s, { changes: waiting.changes, diffs: waiting.diffs, summary: waiting.summary, tried: waiting.tried, see: waiting.see, attempt: waiting.attempt });
 }
 const same = (a: Change[], b: Change[]) => a.length === b.length && a.every((c) => b.some((d) => d.path === c.path && d.after === c.after));
 

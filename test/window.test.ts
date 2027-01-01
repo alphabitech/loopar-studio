@@ -118,7 +118,7 @@ test("a conversation is taken out only by its id, of a Loopar of the list", asyn
 
 test("the key of the model isn't told", async () => {
   const said = await (await get("/api/model")).text();
-  expect(said).toContain("\"has\":[\"other\"]");
+  expect(said).toContain("\"has\":[\"local\"]");
   expect(said).not.toContain("a-key");
 });
 

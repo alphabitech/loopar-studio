@@ -32,7 +32,9 @@ Read README.md first: what it does and how it is made.
 - An extension is only text: nothing of it is run.
 - Which model goes on is `studio/engine/ladder.ts`, by what the checks and the user said, never by what a model thinks of itself. How strong each is (`power`) and its price are written in `settings.ts`: a new model of the list needs both.
 - Releasing (`studio/engine/release.ts`) is only of the user: no tool of the model starts it. What is published is made on GitHub, from the tag.
-- A command the model wants is asked for (`studio/engine/command.ts`) and run by the user, in a terminal of the window: the model runs nothing.
+- Who reviews (`studio/engine/review.ts`) is never told what the author says of its change, only what the user asked. It looks once; it corrects only what a test of its own proves, and if it can't end well the draft is as it was. What it can't do stops nothing.
+- A command the model wants is asked for (`studio/engine/command.ts`) and run by the user, in a terminal of the window: the model runs nothing outside of the closed copy.
+- What nobody has read runs only in the closed copy (`studio/engine/apart.ts`): only code goes into it, `proved` tries to get out of it each time, and what isn't closed isn't used. Anything new that is opened there needs its own proof.
 - Studio is worked on from Studio (`studio/engine/itself.ts`): its folder is one more of the list, with no server, sites nor apps, its checks are `bun run check` and `bun run test`, and what is kept of that work is out of its repository, that is public. What is of a Loopar asks `isStudio` or `whole` first.
 - In the page, purple is for what waits for you, and only that.
 - TypeScript that Bun runs as it is: `import type`, relative imports with their extension, `declare` for class fields, no enums. English in the code and the texts.

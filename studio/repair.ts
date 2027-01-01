@@ -17,7 +17,8 @@ import { appNames } from "./engine/git.ts";
 import { about, power, serverStatus } from "./engine/loopar.ts";
 import * as sessions from "./engine/session.ts";
 import type { Session } from "./engine/session.ts";
-import { chosen, money, PRESETS, readConfig, writeConfig, type StudioConfig } from "./engine/settings.ts";
+import { saveModel, setModel as settle } from "./engine/model.ts";
+import { chosen, everyModel, money, readConfig, slotOf } from "./engine/settings.ts";
 import { activityOf } from "./lib/activity.ts";
 
 // ─── who sees it ─────────────────────────────────────────────────────────────
@@ -62,21 +63,22 @@ export async function setModel(face: Face): Promise<boolean> {
   const some = (v: string) => (v ? "" : "It can't be empty."), amount = async (what: string, now: number) => Number(await write(what, String(now), (v) => (v !== "" && Number(v) >= 0 && Number(v) <= 1000 ? "" : "A number, up to 1000.")));
   say(face, "The assistant works with a model of yours, that you pay to its provider. It receives the code it reads and the errors of the log, never your records. The prices are for each million tokens it reads and writes.");
   try {
-    const all = [...Object.entries(PRESETS).map(([id, m]) => ({ id, label: `${m.label}  ${m.provider}, ${money(m.price.input)} and ${money(m.price.output)}` })), { id: "other", label: `${config.other?.label ?? "Another"}  any that speaks as OpenAI does` }].sort((a, b) => Number(b.id === config.use) - Number(a.id === config.use));
+    const all = [...Object.entries(everyModel(config)).map(([id, m]) => ({ id, label: `${m.label}  ${m.provider}, ${money(m.price.input)} and ${money(m.price.output)}` })).sort((a, b) => Number(b.id === config.use) - Number(a.id === config.use)), { id: "", label: "Another  any that speaks as OpenAI does" }];
     const a = await face.ask({ text: "Which model?", options: all.map((m, i) => ({ key: String(i + 1), label: m.label })) });
-    const use = "key" in a ? all[Number(a.key) - 1]?.id : undefined;
-    if (!use) throw new Left();
-    const next: StudioConfig = { ...config, use };
-    if (use === "other") {
-      const o = config.other, label = await write("A name for it", o?.label ?? "Mine", some);
-      const baseURL = await write("The address of its API", o?.baseURL ?? "", (v) => (/^https:\/\/\S+$|^http:\/\/(localhost|127\.0\.0\.1)[:/]\S*$/.test(v) ? "" : "An address: https://…/v1"));
-      const model = await write("The model's id, as its provider writes it", o?.model ?? "", some), input = await amount("Dollars per million tokens it reads", o?.price.input ?? 1), output = await amount("Dollars per million tokens it writes", o?.price.output ?? 4);
-      next.other = { label, provider: label, key: "other", model, baseURL, price: { input, cached: input, output } };
+    const picked = "key" in a ? all[Number(a.key) - 1] : undefined;
+    if (!picked) throw new Left();
+    let slot = everyModel(config)[picked.id]?.key ?? "", more: Record<string, unknown> | null = null;
+    if (!picked.id) {
+      const label = await write("A name for it", "Mine", some), baseURL = await write("The address of its API", "", (v) => (/^https:\/\/\S+$|^http:\/\/(localhost|127\.0\.0\.1)[:/]\S*$/.test(v) ? "" : "An address: https://…/v1"));
+      const model = await write("The model's id, as its provider writes it", "", some), input = await amount("Dollars per million tokens it reads", 1), output = await amount("Dollars per million tokens it writes", 4);
+      more = { label, provider: "another", model, baseURL, input, output };
+      slot = slotOf(baseURL);
     }
-    const key = PRESETS[use]?.key ?? "other", given = await write("Its API key (it isn't shown)", "", (v) => (v.length > 7 ? "" : "Paste the whole key."), { secret: true, ...(config.keys[key] ? { leave: "Keep the one there is" } : {}) }).catch((e) => { if (e instanceof Left && config.keys[key]) return ""; throw e; });
-    if (given) next.keys = { ...config.keys, [key]: given };
-    next.monthly = await amount("At most, dollars a month", config.monthly);
-    writeConfig(next);
+    const there = slot === "local" || !!config.keys[slot], key = slot === "local" ? "" : await write("Its API key (it isn't shown)", "", (v) => (v.length > 7 ? "" : "Paste the whole key."), { secret: true, ...(there ? { leave: "Keep the one there is" } : {}) }).catch((e) => { if (e instanceof Left && there) return ""; throw e; });
+    const monthly = await amount("At most, dollars a month", config.monthly), was = new Set(Object.keys(everyModel(config)));
+    const use = more ? saveModel({ ...more, key }).models.find((m) => !was.has(m.id))!.id : picked.id;
+    settle({ use, monthly, ...(key ? { apiKey: key } : {}) });
+    const next = readConfig();
     say(face, `${chosen(next)!.label}, up to ${money(next.monthly)} a month. The key is only on this machine.`, "good");
     return true;
   } catch (e) { if (!(e instanceof Left)) throw e; say(face, "The model stays as it was.", "dim"); return false; }

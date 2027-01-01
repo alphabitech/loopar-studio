@@ -22,6 +22,7 @@ const HELP = `Loopar Studio ${pkg.version} (experimental)
   loopar studio model                its model, its key and the most it may spend in a month
   loopar studio extend [what]        its extensions; what: owner/repo, or a folder, to add one or
                                      bring it up to date (--remove <name>)
+  loopar studio apart [folder]       see if this machine can try a proposal in a closed copy
   loopar studio upgrade              bring it up to date
 
 When a Loopar doesn't work:  loopar repair [name]`;
@@ -50,10 +51,30 @@ async function extendWith([what, name]: string[]) {
   return 0;
 }
 
+/** Each thing that has to be closed, tried here, and what the tests of a Loopar need. */
+async function seeApart([given]: string[]) {
+  const [{ apart, noApart, proved }, { call }, { rootOf }] = await Promise.all([import("./engine/apart.ts"), import("./engine/loopar.ts"), import("../manager/src/home.ts")]);
+  const root = rootOf(given || process.cwd());
+  if (!root) throw new Error("There is no Loopar here: say its folder.");
+  const no = noApart(root);
+  if (no) { console.log(`✗ ${no}`); return 1; }
+  const from = Date.now(), it = await apart(root, [], undefined, true);
+  try {
+    const all = await proved(root, it);
+    console.log(`A copy of ${root}, closed, in ${Date.now() - from} ms\n`);
+    for (const p of all) console.log(`${p.ok ? "✓" : "✗"} ${p.ok ? p.fine : p.what}${p.ok ? "" : `: ${p.said}`}`);
+    if (all.some((p) => !p.ok)) { console.log(`\nProposals aren't tried in this machine: it isn't closed as it should. All of it is in ${path.join(root, ".loopar/studio/apart.json")}`); return 1; }
+    const at = Date.now(), types = await call(it.dir, "check", { app: "loopar", what: "types" }, { within: it.within, timeoutMs: 4 * 60_000 });
+    console.log(`${types?.output && !types.problems.length ? `✗ its types can't be checked in it: ${types.output}` : `✓ its types are checked in it, in ${((Date.now() - at) / 1000).toFixed(1)} s`}`);
+    return 0;
+  } finally { it.done(); }
+}
+
 async function main(): Promise<number> {
   switch (first) {
     case "open": return openWindow(args);
     case "extend": return extendWith(args);
+    case "apart": return seeApart(args);
     // Those two are seen in the manager.
     // `--json`: how it is, for the screen of the manager; `--set`: what its box says, by where the key isn't seen.
     case "model": if (args[0] === "--json" || args[0] === "--set") {
